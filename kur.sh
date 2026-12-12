@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+APP_NAME="OER Download Manager"
+BUNDLE_ID="com.okanerdagi.oer-download-manager"
+VERSION="${VERSION:-1.0.0}"
+BUILD_DIR="$ROOT/build"
+APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
+ZIP_PATH="$BUILD_DIR/$APP_NAME $VERSION.zip"
+DMG_PATH="$BUILD_DIR/$APP_NAME $VERSION.dmg"
+
+echo "▶ $APP_NAME v$VERSION derleniyor..."
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" \
+         "$APP_BUNDLE/Contents/Resources" \
+         "$APP_BUNDLE/Contents/Helpers"
+
+# 1. İkon üretimi (saf Swift .icns + eklenti PNG ikonları — iconutil hatası olmadan)
+echo "▶ Uygulama ikonları hazırlanıyor..."
+mkdir -p "$BUILD_DIR"
+if [ -f "$ROOT/scripts/make_oer_icns.swift" ]; then
+  swift "$ROOT/scripts/make_oer_icns.swift" \
+    "$APP_BUNDLE/Contents/Resources/AppIcon.icns" \
+    "$ROOT/Extension/icons"
+fi
+
+# 2. Info.plist
+cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>tr</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>tr</string>
+    <string>en</string>
+  </array>
+  <key>CFBundleExecutable</key>
+  <string>$APP_NAME</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>$BUNDLE_ID</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>BitTorrent magnet link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>magnet</string>
+      </array>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+    </dict>
+  </array>
+  <key>NSHumanReadableCopyright</key>
+  <string>MIT License — Okan Erdağı</string>
+</dict>
+</plist>
+EOF
+
+# 3. Swift kaynak kodlarını derle
+echo "▶ Swift çekirdek uygulaması derleniyor..."
+SWIFT_FILES=()
+while IFS= read -r -d '' f; do
+  SWIFT_FILES+=("$f")
+done < <(find "$ROOT/App/Sources/DownloadManager" -name "*.swift" -print0)
+
+swiftc \
+  -swift-version 5 \
+  -O \
+  -framework AppKit \
+  -framework SwiftUI \
+  -framework Network \
+  -framework WebKit \
+  -framework Combine \
+  -framework UniformTypeIdentifiers \
+  -framework UserNotifications \
+  -framework ServiceManagement \
+  -framework SafariServices \
+  -framework Foundation \
+  "${SWIFT_FILES[@]}" \
+  -o "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+
+# 4. NativeHost derle
+if [ -f "$ROOT/NativeHost/main.swift" ]; then
+  echo "▶ NativeHost derleniyor..."
+  swiftc -swift-version 5 -O "$ROOT/NativeHost/main.swift" -o "$APP_BUNDLE/Contents/Helpers/oer-native-host"
+fi
+
+# 5. Tarayıcı eklentisini paketle
+echo "▶ Tarayıcı eklentisi (Instagram + YouTube Studio) paketleniyor..."
+cp -R "$ROOT/Extension" "$APP_BUNDLE/Contents/Resources/ChromeExtension"
+
+# 6. Yerel Tools varsa göm
+for tool in yt-dlp ffmpeg gallery-dl; do
+  if [ -x "$ROOT/Tools/$tool" ]; then
+    cp -f "$ROOT/Tools/$tool" "$APP_BUNDLE/Contents/Helpers/$tool"
+    chmod +x "$APP_BUNDLE/Contents/Helpers/$tool"
+  fi
+done
+
+# 7. Kod imzalama ve doğrulama
+echo "▶ Kod imzalama doğrulanıyor..."
+codesign --force --deep --sign - "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
+
+# 8. Paylaşılabilir ZIP paketi
+echo "▶ ZIP dağıtım paketi oluşturuluyor..."
+rm -f "$ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+
+# 9. Paylaşılabilir DMG kurulum diski
+echo "▶ DMG kurulum paketi oluşturuluyor..."
+DMG_STAGE="$BUILD_DIR/dmg_stage"
+rm -rf "$DMG_STAGE" "$DMG_PATH"
+mkdir -p "$DMG_STAGE"
+cp -R "$APP_BUNDLE" "$DMG_STAGE/"
+ln -s /Applications "$DMG_STAGE/Applications"
+cat > "$DMG_STAGE/OkuBeni - Ilk Acilis.txt" <<'TXT'
+OER Download Manager — Kurulum ve İlk Açılış
+============================================
+
+1. "OER Download Manager.app" uygulamasını "Applications" klasörüne sürükleyip bırakın.
+2. Uygulamayı Applications klasöründen açın.
+3. İlk açılışta macOS "geliştirici doğrulanamadı" uyarısı verirse:
+   - Uygulama simgesine SAĞ TIKLAYIN -> "Aç" (Open) seçeneğine tıklayın -> açılan pencerede tekrar "Aç" deyin.
+   - macOS Sequoia (15+) kullanıyorsanız: Sistem Ayarları -> Gizlilik ve Güvenlik -> en altta "Yine de Aç" butonuna tıklayın.
+4. Uygulama açıldığında üst menü çubuğunda indirme simgesi görünür.
+   Güncellemeler GitHub Releases (oerium/Oer-Download-Manager) üzerinden ücretsiz ve otomatik kontrol edilir.
+TXT
+if hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
+  DMG_OK=1
+else
+  DMG_OK=0
+  echo "⚠ DMG oluşturma bu sandbox ortamında engellendi; normal Terminalde veya GitHub Actions'ta otomatik oluşur."
+fi
+rm -rf "$DMG_STAGE"
+
+# 10. /Applications kurulumu (yazılabilirse ve CI değilse)
+if [ "${SKIP_INSTALL:-0}" != "1" ] && [ -w "/Applications" ]; then
+  rm -rf "/Applications/$APP_NAME.app"
+  cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
+  echo "✓ /Applications/$APP_NAME.app kuruldu!"
+fi
+
+echo ""
+echo "✓ Derleme tamamlandı: $APP_BUNDLE"
+if [ "$DMG_OK" = "1" ]; then
+  echo "✓ DMG kurulum paketi: $DMG_PATH"
+fi
+echo "✓ ZIP yedek paketi:   $ZIP_PATH"
