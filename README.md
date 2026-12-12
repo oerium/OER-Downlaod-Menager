@@ -1,169 +1,65 @@
-<p align="center">
-  <img src="docs/icon.png" width="128" alt="OER Download Manager icon">
-</p>
+# OER Download Manager
 
-<h1 align="center">OER Download Manager</h1>
+**macOS ve Windows için sıfır maliyetli, reklamsız, çok parçalı indirme ve medya stüdyosu.**
 
-<p align="center">
-  A fast, open-source download manager for macOS.<br>
-  Captures Safari, Chrome and Firefox downloads, accelerates them with up to 16 parallel connections and downloads videos from web pages.
-</p>
-
-<p align="center">
-  <a href="README.tr.md">🇹🇷 Türkçe</a> · <a href="https://github.com/okanerdagi/oer-download-manager/releases">Releases</a> · <a href="#installation">Homebrew</a> · <a href="#building-from-source">Build</a>
-</p>
-
-<p align="center">
-  <a href="https://youtu.be/SsHWR9UFCM0"><img src="docs/video-en.png" width="720" alt="Watch the 1-minute OER Download Manager video on YouTube"></a><br>
-  <sub>▶ <a href="https://youtu.be/SsHWR9UFCM0">Watch the 1-minute overview</a> · <a href="https://youtu.be/Set5DFC5xmg">Türkçe video</a></sub>
-</p>
+**Platform:** macOS (Apple Silicon & Intel) & Windows · **Sürüm:** v1.2.0 · **Lisans:** Ücretsiz & Açık Kaynak
 
 ---
 
-Everything ships in a single `.app`: the Safari extension, the Chrome and Firefox extensions, `yt-dlp` and `ffmpeg` are bundled.
-Open the DMG, drag the app to *Applications*, done. The interface is in **English** and **Turkish** (follows the system language).
+## Öne Çıkan Özellikler
 
-## Features
+- **12 Parçalı Turbo İndirme Motoru:** Büyük dosyaları 12 paralel bağlantıya bölerek hızlandırır; duraklatma ve kaldığı yerden devam etme desteklidir.
+- **Canlı Hız Limiti:** Ayarlardan dilediğin an `KB/s` cinsinden bant genişliği sınırı koyabilirsin (`0 = Sınırsız`). Hem HTTP hem video indirmelerinde anında geçerlidir.
+- **Aralık Seçerek İndirme (Trim):** Uzun bir YouTube veya sosyal medya videosunun tamamını indirmek yerine yalnızca seçtiğin `01:15 – 02:45` zaman aralığını kare hassasiyetiyle indir.
+- **Tek Tık FFmpeg Hızlı Dönüştürme:** İndirirken veya tamamlanan dosyaya sağ tıklayarak anında **MP3 (320 kbps)**, **WAV (48 kHz Kayıpsız Kurgu Sesi)**, **M4A (AAC)** veya **Kurguya Hazır MP4 (H.264)** çıktısı al.
+- **Minimalist YouTube Stüdyo Barı & Anında `.SRT`:** Video sayfasında 12 pratik araç ve 429 hız sınırına takılmadan tarayıcı içi anında `.SRT` altyazı dönüştürme.
+- **Instagram + 11 Sosyal Medya Platformu:** YouTube (Video & Playlist), Instagram (Reels, Fotoğraf, Albüm, Hikaye, Profil), Vimeo, Facebook, LinkedIn, Behance, Twitter/X, TikTok, Pinterest, Reddit ve Twitch desteği.
+- **Canlı Türkçe ↔ İngilizce Arayüz & Otomatik Güncelleme:** Üst çubuktan tek tıkla dil değiştir; yeni sürümler Releases sayfasından ücretsiz kontrol edilir.
 
-- **Multi-connection downloads** — files are split into HTTP `Range` requests (8 connections by default, 1–16 configurable).
-  Falls back to a single stream when the server does not support ranges; adapts the connection count on `429`/`503` throttling.
-- **Pause / resume** — segment state is persisted on disk, so downloads continue where they left off even after a restart.
-- **Browser integration** — one shared WebExtension for Safari, Google Chrome, Brave, Opera and Firefox. A step-by-step setup wizard handles each browser
-  one at a time (extension files are placed in `~/Downloads/OER Download Manager/Browser Plugins/`).
-  The browser download is cancelled and handed to the app together with cookies, `Referer` and `User-Agent`; captured file types are configurable.
-  If the app is not running, the extension starts it (native messaging) and hands the download over once it is up; if it cannot, the browser keeps the download.
-- **Video downloads** — `<video>`, `.m3u8` and `.mpd` streams on the page are detected; "Download video from this page" uses the bundled
-  yt-dlp (with ffmpeg merging). Default output is MP4 up to 1080p (container and resolution configurable). Browser cookies are passed to
-  yt-dlp, and an in-app sign-in window handles age-restricted videos. yt-dlp can be updated from GitHub with one click.
-- **Clipboard** — copy a link and the app asks whether to download it; paste a link into the main window with ⌘V.
-- **UI** — sidebar categories (Images, Music, Video, Apps, Documents, Archives…), sortable table, search,
-  an IDM-style per-download window (connection table, segment bar, auto-close option), menu-bar item, notifications.
-- **Lives in the menu bar** — opens at login (enabled after the first-run setup), starts without a window and without a Dock icon; the browser bridge stays up so extensions never need you to open the app. Closing the window keeps it running; quit from the menu bar icon.
+---
 
-<p align="center">
-  <img src="docs/main.png" width="720" alt="Main window"><br>
-  <img src="docs/detail.png" width="520" alt="Download window">
-</p>
+## 1. macOS Kurulumu
 
-## Installation
+1. **Releases** sayfasından `OER Download Manager .dmg` (veya `.zip`) dosyasını indir.
+2. **OER Download Manager** uygulamasını **Applications (Uygulamalar)** klasörüne sürükle.
+3. İlk açılışta macOS güvenlik uyarısı çıkarsa uygulamaya **Sağ Tık → Aç** seçeneğini kullan (bir kez onaylaman yeterli).
 
-**Homebrew**
+![macOS Kurulum Rehberi](docs/kurulum/01-macos-kurulum.svg)
 
-```bash
-brew install --cask okanerdagi/tap/oer-download-manager
-```
+## 2. Windows Kurulumu
 
-Update with `brew upgrade --cask mc-download-manager`. Then continue with the browser steps (2 and 3) below.
+1. **Releases** sayfasından `OER Download Manager Setup .exe` (veya kurulumsuz `Portable .exe`) dosyasını indir.
+2. Windows SmartScreen mavi uyarı ekranı çıkarsa **Ek bilgi → Yine de çalıştır** adımlarını izle.
+3. Uygulama açılınca **Ayarlar → yt-dlp İndir / Güncelle** butonuna bir kez tıklayarak video motorunu tek tıkla kur.
 
-**Manual**
+![Windows Kurulum Rehberi](docs/kurulum/02-windows-kurulum.svg)
 
-1. Download the DMG from [Releases](https://github.com/okanerdagi/oer-download-manager/releases), open it and drag **OER Download Manager.app** to *Applications*.
-   - Builds that are not notarized trigger a Gatekeeper warning on first launch: *System Settings ▸ Privacy & Security ▸ "Open Anyway"*.
-2. **Safari:** *Safari ▸ Settings ▸ Extensions ▸ OER Download Manager* → enable and allow for all websites.
-   - For ad-hoc signed builds Safari also requires *Develop ▸ Allow Unsigned Extensions* (not needed for Developer ID signed builds).
-3. **Chrome:** open `chrome://extensions`, turn on *Developer mode*, choose *Load unpacked* and select the folder shown in the app under
-   *Settings ▸ Browser ▸ Show Folder* (`ChromeExtension` inside the app bundle).
-4. **Firefox:** *Settings ▸ Browser Extensions ▸ Open Setup Wizard… ▸ Add to Firefox*. The add-on is signed by Mozilla and bundled
-   with the app; Firefox asks for confirmation once and keeps it installed (Firefox 140 or later).
+## 3. Tarayıcı Eklentisi Kurulumu
 
-The app runs a tiny HTTP bridge on `127.0.0.1:48219` that only accepts requests from browser extensions (`Origin` check).
+Chrome, Edge, Opera, Brave ve Firefox ile tam uyumludur (`127.0.0.1:48219` yerel köprüsü):
 
-## Building from source
+1. Uygulama içinden **Ayarlar → Tarayıcı Eklentisi** klasörünü aç.
+2. Tarayıcında `chrome://extensions` (veya `edge://extensions`) adresine git ve sağ üstten **Geliştirici Modu**'nu aç.
+3. **Paketlenmemiş öğe yükle** butonuna tıklayıp eklenti klasörünü seç.
 
-Requirements: macOS 13+, Xcode 15+, [xcodegen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+![Tarayıcı Eklentisi Kurulum Rehberi](docs/kurulum/03-tarayici-eklentisi.svg)
 
-```bash
-scripts/fetch-tools.sh   # downloads universal yt-dlp and ffmpeg (arm64 + x86_64) into Tools/
-scripts/build.sh         # Release build, code signing and build/OER Download Manager <version>.dmg
-```
+## 4. Aralık Seçerek İndirme & FFmpeg Hızlı Dönüştürme
 
-For development run `xcodegen generate` and open `MCDownloadManager.xcodeproj`.
+![Aralık Seçerek İndirme ve Hızlı Dönüştürme](docs/kurulum/04-aralik-ve-donusturme.svg)
 
-Developer ID signing and notarization:
+## 5. YouTube Stüdyo Barı & 12 Sosyal Medya Platformu
 
-```bash
-CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=notary scripts/build.sh
-```
+![YouTube Stüdyo Barı ve Sosyal Medya](docs/kurulum/05-youtube-ve-sosyal-medya.svg)
 
-The GitHub Actions workflow (`.github/workflows/build.yml`) builds a DMG on every push and attaches it to the release on `v*` tags.
+## 6. 12 Parçalı Turbo Motor, Canlı Hız Limiti & Ayarlar
 
-### Updating the Homebrew cask
+![Turbo Motor, Canlı Hız Limiti ve Ayarlar](docs/kurulum/06-turbo-hiz-ve-ayarlar.svg)
 
-After a release's DMG is uploaded, `scripts/update-cask.sh` bumps `Casks/mc-download-manager.rb` in
-[okanerdagi/homebrew-tap](https://github.com/okanerdagi/homebrew-tap) to the version in `project.yml` (checksum taken from the release asset).
+---
 
-### Publishing the Chrome extension to the Web Store
+## Teknik Mimari
 
-Chrome only installs extensions silently from the Chrome Web Store, so until the extension is published the app guides users through
-*Developer mode ▸ Load unpacked*. To publish:
-
-```bash
-scripts/pack-extension.sh      # → build/mc-download-manager-chrome-<version>.zip
-```
-
-Upload the zip in the [Chrome Web Store developer console](https://chrome.google.com/webstore/devconsole), then set
-`BrowserIntegration.chromeWebStoreURL` to the store page; "Install" will open it directly.
-
-### Signing the Firefox add-on
-
-Release Firefox only installs add-ons signed by Mozilla. `scripts/build.sh` runs `scripts/pack-firefox.sh`, which builds the
-Firefox variant of the manifest (`background.scripts`, `browser_specific_settings.gecko`) and, when
-[AMO API credentials](https://addons.mozilla.org/developers/addon/api/key/) are available, signs it as an unlisted add-on
-(once per version) and bundles it as `FirefoxExtension.xpi`. Store the credentials in the login keychain:
-
-```bash
-security add-generic-password -s mc-download-manager-amo -a issuer -w 'user:…'
-security add-generic-password -s mc-download-manager-amo -a secret -w '…'
-```
-
-Without credentials the unsigned add-on is bundled; Firefox can then only load it temporarily via `about:debugging`.
-
-## Project layout
-
-```
-App/Sources/DownloadManager/
-  Engine/SegmentedDownloader.swift   multi-connection HTTP downloader (URLSession, Range, adaptive concurrency)
-  Engine/VideoDownloader.swift       yt-dlp wrapper (progress parsing, cookie file)
-  Engine/DownloadStore.swift         queue, persistence, speed measurement
-  Engine/ClipboardWatcher.swift      clipboard monitoring and ⌘V handling
-  Server/LocalServer.swift           minimal HTTP server on Network.framework
-  Server/ServerController.swift      /ping /download /downloads /action endpoints
-  Views/                             SwiftUI (main window, download window, settings)
-App/Resources/Localizable.xcstrings  English (base) + Turkish strings
-SafariExtension/                     Safari Web Extension target (native messaging launches the app)
-NativeHost/                          native messaging host for Chrome/Brave/Opera/Edge/Firefox (launches the app; registered by NativeHostRegistry)
-Extension/                           shared WebExtension (manifest v3, background, content, popup, _locales)
-scripts/                             fetch-tools.sh, build.sh, pack-extension.sh, update-cask.sh, make_icons.swift
-project.yml                          xcodegen project spec
-```
-
-### Bridge API
-
-| Endpoint | Description |
-|---|---|
-| `GET /ping` | version, yt-dlp availability, active download count |
-| `POST /download` | `{url, filename?, referer?, userAgent?, cookieHeader?, cookies?[], kind: "file"\|"video", segments?}` |
-| `GET /downloads` | status of the last 50 downloads |
-| `POST /action` | `{id, action: "pause"\|"resume"\|"cancel"\|"remove"}` |
-
-The bridge only answers requests whose `Origin` is a browser-extension origin (`chrome-extension://`, `safari-web-extension://`, `moz-extension://`) and whose `Host` is the loopback address; requests from ordinary web pages (including `Origin: null`) are rejected, and CORS headers are only sent to extension origins.
-
-## Contributing
-
-Issues and pull requests are welcome. Translations live in `App/Resources/Localizable.xcstrings` and `Extension/_locales/`.
-
-## License
-
-The code is licensed under the MIT License (see `LICENSE`). Bundled binaries keep their own licenses:
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [FFmpeg](https://ffmpeg.org) (static build from martin-riedl.de, GPL).
-If you distribute builds with the GPL ffmpeg binary, keep the source-availability obligation in mind, or point `scripts/fetch-tools.sh` to an LGPL build.
-
-### Magnet downloads
-
-Install [aria2](https://aria2.github.io/) with `brew install aria2`. In **New Download**, paste a BitTorrent v1 `magnet:?xt=urn:btih:…` link (one link per line), or paste it into the main window. Use **Open Torrent File…** to import a `.torrent` file; the app shows its file list so you can choose what to download. Magnet links are recognized automatically, including when the video toggle is enabled.
-
-Each torrent first fetches metadata, then shows file names and sizes so you can choose what to download. Selected files go into a separate `Torrent-<download ID>` folder in the configured download directory. Pause/resume keeps aria2 control files; downloads restored after restarting the app start paused. Torrents upload pieces while downloading and stop seeding when complete. Cancel/remove keeps partial torrent files; use Finder to delete those folders when no longer needed. The app registers the `magnet:` URL scheme. Use **Settings → General → Magnet links → Use MC for magnet links** to make it the default handler (macOS may ask for consent). Clicking a magnet in a browser then opens MC; the browser may ask for permission. Open `.torrent` files from **File → Open Torrent File…**, or choose MC from Finder’s **Open With** menu. To make double-clicking `.torrent` files open MC, use Finder’s **Get Info → Open with → Change All**; MC is an alternate handler and does not change the current default automatically. BitTorrent v2-only links are not supported. Selected file indexes persist across pause/resume and app restarts. Unselected files can contain small pieces shared with selected files; these are kept to support verification and resume.
-
-Run `sh scripts/test-torrent.sh` for the magnet validation and process-output checks.
-
-For a real local magnet transfer with pause/resume and SHA-256 verification, run `python3 tests/torrent-integration/run.py` (requires aria2 and Xcode command-line tools). It creates an 8 MiB test torrent, local tracker and seeder, and removes its temporary files afterwards.
+- **macOS (`App/`):** Yerel Swift / SwiftUI, menü çubuğu simgesi, 12 parçalı dinamik indirme motoru, FFmpeg / yt-dlp / aria2c / gallery-dl entegrasyonu.
+- **Windows (`windows/`):** Electron masaüstü uygulaması, sistem tepsisi, macOS ile ortak tarayıcı köprüsü ve tek tık `yt-dlp.exe` kurulumu.
+- **Tarayıcı Eklentisi (`Extension/`):** Tek ortak eklenti paketi; iki platformla da aynı yerel protokol üzerinden konuşur.

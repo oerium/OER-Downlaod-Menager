@@ -144,6 +144,10 @@ rm -rf "$DMG_STAGE" "$DMG_PATH"
 mkdir -p "$DMG_STAGE"
 cp -R "$APP_BUNDLE" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
+if [ -d "$ROOT/docs/kurulum" ]; then
+  mkdir -p "$DMG_STAGE/Kurulum Rehberi"
+  cp -R "$ROOT/docs/kurulum/." "$DMG_STAGE/Kurulum Rehberi/"
+fi
 cat > "$DMG_STAGE/OkuBeni - Ilk Acilis.txt" <<'TXT'
 OER Download Manager — Kurulum ve İlk Açılış
 ============================================

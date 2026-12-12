@@ -28,8 +28,8 @@ pick_identity() {
 }
 IDENTITY="${CODESIGN_IDENTITY:-$(pick_identity)}"
 # Notarization profile (xcrun notarytool store-credentials). Defaults to the local profile when it exists.
-if [[ -z "${NOTARY_PROFILE:-}" && -z "${NOTARY_KEY:-}" && "$IDENTITY" != "-" ]] && xcrun notarytool history --keychain-profile "mc-download-manager" >/dev/null 2>&1; then
-  NOTARY_PROFILE="mc-download-manager"
+if [[ -z "${NOTARY_PROFILE:-}" && -z "${NOTARY_KEY:-}" && "$IDENTITY" != "-" ]] && xcrun notarytool history --keychain-profile "oer-download-manager" >/dev/null 2>&1; then
+  NOTARY_PROFILE="oer-download-manager"
 fi
 # notarytool credentials: an API key file passed directly, else the keychain profile.
 NOTARY_AUTH=()
@@ -59,7 +59,7 @@ fi
 
 echo "▶ xcodebuild (Release)"
 rm -rf "$EXPORT"
-xcodebuild -project MCDownloadManager.xcodeproj -scheme MCDownloadManager -configuration Release \
+xcodebuild -project OERDownloadManager.xcodeproj -scheme OERDownloadManager -configuration Release \
   -derivedDataPath "$DERIVED" \
   CONFIGURATION_BUILD_DIR="$EXPORT" \
   CODE_SIGN_IDENTITY="$IDENTITY" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
@@ -72,12 +72,12 @@ APP="$EXPORT/$APP_NAME.app"
 echo "▶ Firefox add-on"
 scripts/pack-firefox.sh
 EXT_VERSION="$(python3 -c "import json;print(json.load(open('Extension/manifest.json'))['version'])")"
-FF_SIGNED="$BUILD/mc-download-manager-firefox-$EXT_VERSION-signed.xpi"
+FF_SIGNED="$BUILD/oer-download-manager-firefox-$EXT_VERSION-signed.xpi"
 if [[ -f "$FF_SIGNED" ]]; then
   cp "$FF_SIGNED" "$APP/Contents/Resources/FirefoxExtension.xpi"
 else
   echo "  ⚠︎ bundling the unsigned add-on (Firefox loads it only temporarily)"
-  cp "$BUILD/mc-download-manager-firefox-$EXT_VERSION.xpi" "$APP/Contents/Resources/FirefoxExtension-unsigned.xpi"
+  cp "$BUILD/oer-download-manager-firefox-$EXT_VERSION.xpi" "$APP/Contents/Resources/FirefoxExtension-unsigned.xpi"
 fi
 
 echo "▶ Code signing ($IDENTITY)"

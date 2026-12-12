@@ -18,9 +18,9 @@ fi
 tap=$(mktemp -d)
 trap 'rm -rf "$tap"' EXIT
 git clone -q https://github.com/okanerdagi/homebrew-tap.git "$tap"
-cask="$tap/Casks/mc-download-manager.rb"
+cask="$tap/Casks/oer-download-manager.rb"
 sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" -e "s/^  sha256 \".*\"/  sha256 \"$sha\"/" "$cask"
 if git -C "$tap" diff --quiet; then echo "Cask already at $version"; exit 0; fi
-git -C "$tap" commit -qam "mc-download-manager $version"
+git -C "$tap" commit -qam "oer-download-manager $version"
 git -C "$tap" push -q origin HEAD
 echo "Cask updated to $version ($sha)"

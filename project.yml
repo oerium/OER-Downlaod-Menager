@@ -1,5 +1,5 @@
-# xcodegen project spec — run `xcodegen generate` to produce MCDownloadManager.xcodeproj
-name: MCDownloadManager
+# xcodegen project spec — run `xcodegen generate` to produce OERDownloadManager.xcodeproj
+name: OERDownloadManager
 options:
   bundleIdPrefix: com.okanerdagi
   deploymentTarget:
@@ -22,7 +22,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
 
 targets:
-  MCDownloadManager:
+  OERDownloadManager:
     type: application
     platform: macOS
     sources:

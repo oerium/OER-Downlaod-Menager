@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460">
+  <defs>
+    <linearGradient id="bg6" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1115"/><stop offset="100%" stop-color="#111d24"/></linearGradient>
+    <linearGradient id="em6" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#34d399"/></linearGradient>
+  </defs>
+  <rect width="960" height="460" rx="20" fill="url(#bg6)"/>
+  <rect x="24" y="24" width="912" height="412" rx="14" fill="none" stroke="#1e2f38" stroke-width="1.5"/>
+  <rect x="48" y="46" width="170" height="28" rx="14" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.45"/>
+  <text x="133" y="65" text-anchor="middle" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="12" font-weight="700">KULLANIM REHBERİ · 06</text>
+  <text x="48" y="106" fill="#f1f5f9" font-family="-apple-system,Segoe UI,sans-serif" font-size="26" font-weight="800">12 Parçalı Turbo Motor, Hız Limiti &amp; Otomatik Güncelleme</text>
+  <text x="48" y="132" fill="#94a3b8" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">Ağ hızını sonuna kadar kullan veya toplantıdayken tek ayarla bant genişliğini sınırla.</text>
+
+  <!-- 3 Feature Columns -->
+  <rect x="48" y="162" width="272" height="242" rx="14" fill="#131e26" stroke="#1f323d" stroke-width="1.5"/>
+  <text x="68" y="196" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="16" font-weight="700">12 Parçalı Turbo</text>
+  <text x="68" y="226" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">Dosyaları 12 paralel parçaya</text>
+  <text x="68" y="246" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">böler, hızlı parçalar yavaş</text>
+  <text x="68" y="266" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">parçaların işini devralır.</text>
+  <rect x="68" y="294" width="232" height="14" rx="7" fill="#0b1318"/>
+  <rect x="68" y="294" width="190" height="14" rx="7" fill="url(#em6)"/>
+  <text x="68" y="336" fill="#94a3b8" font-family="-apple-system,Segoe UI,sans-serif" font-size="12">Duraklat / Devam Et destekli;</text>
+  <text x="68" y="354" fill="#94a3b8" font-family="-apple-system,Segoe UI,sans-serif" font-size="12">kaldığı yerden devam eder.</text>
+
+  <rect x="344" y="162" width="272" height="242" rx="14" fill="#131e26" stroke="#1f323d" stroke-width="1.5"/>
+  <text x="364" y="196" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="16" font-weight="700">Canlı Hız Limiti</text>
+  <text x="364" y="226" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">Ayarlar'dan KB/s cinsinden</text>
+  <text x="364" y="246" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">üst sınır koy (0 = Sınırsız).</text>
+  <text x="364" y="266" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">Hem HTTP hem video/aria2c</text>
+  <text x="364" y="286" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">indirmelerinde anında geçerli.</text>
+  <rect x="364" y="314" width="232" height="36" rx="8" fill="#0b1318" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="480" y="337" text-anchor="middle" fill="#34d399" font-family="ui-monospace,monospace" font-size="13" font-weight="700">Örn: 2048 KB/s = 2 MB/s</text>
+
+  <rect x="640" y="162" width="272" height="242" rx="14" fill="#131e26" stroke="#1f323d" stroke-width="1.5"/>
+  <text x="660" y="196" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="16" font-weight="700">TR ↔ EN &amp; Güncelleme</text>
+  <text x="660" y="226" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">• Üst çubuktan tek tıkla</text>
+  <text x="660" y="246" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">  Türkçe ↔ İngilizce geçiş.</text>
+  <text x="660" y="274" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">• Menü çubuğu / sistem tepsisi</text>
+  <text x="660" y="294" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">  üzerinden sessiz çalışma.</text>
+  <text x="660" y="322" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">• Yeni sürüm çıkınca tek tık</text>
+  <text x="660" y="342" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">  ücretsiz güncelleme bildirimi.</text>
+</svg>

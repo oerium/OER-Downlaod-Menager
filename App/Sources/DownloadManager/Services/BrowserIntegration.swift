@@ -209,7 +209,7 @@ enum BrowserIntegration {
         let fm = FileManager.default
         let dir = pluginFolder(for: .firefox)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent("mc-download-manager.xpi")
+        let dest = dir.appendingPathComponent("oer-download-manager.xpi")
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
         try fm.copyItem(at: src, to: dest)
         return dest

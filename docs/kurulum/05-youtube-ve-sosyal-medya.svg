@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460">
+  <defs>
+    <linearGradient id="bg5" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1115"/><stop offset="100%" stop-color="#111d24"/></linearGradient>
+    <linearGradient id="em5" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#34d399"/></linearGradient>
+  </defs>
+  <rect width="960" height="460" rx="20" fill="url(#bg5)"/>
+  <rect x="24" y="24" width="912" height="412" rx="14" fill="none" stroke="#1e2f38" stroke-width="1.5"/>
+  <rect x="48" y="46" width="170" height="28" rx="14" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.45"/>
+  <text x="133" y="65" text-anchor="middle" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="12" font-weight="700">KULLANIM REHBERİ · 05</text>
+  <text x="48" y="106" fill="#f1f5f9" font-family="-apple-system,Segoe UI,sans-serif" font-size="26" font-weight="800">YouTube Stüdyo Barı &amp; 12 Sosyal Medya Platformu</text>
+  <text x="48" y="132" fill="#94a3b8" font-family="-apple-system,Segoe UI,sans-serif" font-size="14">Tarayıcı eklentisiyle video sayfasından çıkmadan tek tıkla 4K video, ses, .SRT altyazı ve kapak indir.</text>
+
+  <!-- YouTube Bar Mockup -->
+  <rect x="48" y="158" width="864" height="104" rx="14" fill="#131e26" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="68" y="186" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="14" font-weight="700">Minimalist YouTube Stüdyo Barı (Video Altında Otomatik Görünür)</text>
+  <rect x="68" y="202" width="110" height="36" rx="8" fill="url(#em5)"/>
+  <text x="123" y="225" text-anchor="middle" fill="#052117" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="800">↓ 4K / 1080p</text>
+  <rect x="190" y="202" width="104" height="36" rx="8" fill="#1b2b35" stroke="#2c4352"/>
+  <text x="242" y="225" text-anchor="middle" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="600">MP3 / WAV</text>
+  <rect x="306" y="202" width="138" height="36" rx="8" fill="#1b2b35" stroke="#10b981"/>
+  <text x="375" y="225" text-anchor="middle" fill="#34d399" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="700">Anında .SRT (429'suz)</text>
+  <rect x="456" y="202" width="124" height="36" rx="8" fill="#1b2b35" stroke="#2c4352"/>
+  <text x="518" y="225" text-anchor="middle" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="600">HD Kapak JPG</text>
+  <rect x="592" y="202" width="124" height="36" rx="8" fill="#1b2b35" stroke="#2c4352"/>
+  <text x="654" y="225" text-anchor="middle" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="600">Kare Yakala</text>
+  <rect x="728" y="202" width="164" height="36" rx="8" fill="#1b2b35" stroke="#2c4352"/>
+  <text x="810" y="225" text-anchor="middle" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="12.5" font-weight="600">Döngü · Hız · Sinema</text>
+
+  <!-- Platforms Grid -->
+  <rect x="48" y="282" width="864" height="126" rx="14" fill="#131e26" stroke="#1f323d" stroke-width="1.5"/>
+  <text x="68" y="310" fill="#f8fafc" font-family="-apple-system,Segoe UI,sans-serif" font-size="15" font-weight="700">Desteklenen Sosyal Medya ve İçerik Platformları (Tek Tıkla Yakalama)</text>
+  <text x="68" y="342" fill="#34d399" font-family="-apple-system,Segoe UI,sans-serif" font-size="13.5" font-weight="600">YouTube (Video &amp; Playlist)  ·  Instagram (Reels, Fotoğraf, Carousel, Hikaye, Profil)  ·  Vimeo  ·  Facebook</text>
+  <text x="68" y="368" fill="#cbd5e1" font-family="-apple-system,Segoe UI,sans-serif" font-size="13.5">Twitter / X  ·  TikTok  ·  LinkedIn  ·  Behance  ·  Pinterest  ·  Reddit  ·  Twitch  ·  Doğrudan Dosyalar &amp; Torrent</text>
+  <text x="68" y="394" fill="#94a3b8" font-family="-apple-system,Segoe UI,sans-serif" font-size="12">İpucu: Gizli Instagram hesapları veya yaş sınırlı videolar için Ayarlar → Site Girişi'nden oturum açabilirsin.</text>
+</svg>

@@ -33,6 +33,11 @@
         "from": "../Extension",
         "to": "ChromeExtension",
         "filter": ["**/*"]
+      },
+      {
+        "from": "../docs/kurulum",
+        "to": "Kurulum Rehberi",
+        "filter": ["**/*"]
       }
     ],
     "win": {
