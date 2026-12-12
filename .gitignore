@@ -6,3 +6,5 @@ build/
 Tools/
 .build/
 .swiftpm/
+windows/node_modules/
+windows/dist/

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OER Download Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">↓</div>
+        <div>
+          <div class="brand-title">
+            <span>OER Download Manager</span>
+            <span class="version-pill" id="versionPill">v1.0.0</span>
+          </div>
+          <div class="bridge-sub">
+            <span class="dot" id="bridgeDot"></span>
+            <span id="bridgeLabel">Tarayıcı Köprüsü Aktif (127.0.0.1:48219)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-chip">
+          <span class="label" data-i18n="active">Aktif</span>
+          <span class="val" id="statActive">0</span>
+        </div>
+        <div class="stat-chip">
+          <span class="label" data-i18n="speed">Hız</span>
+          <span class="val" id="statSpeed">0 KB/s</span>
+        </div>
+        <div class="stat-chip">
+          <span class="label" data-i18n="done">Biten</span>
+          <span class="val" id="statDone">0</span>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button id="langBtn">TR → EN</button>
+        <button id="settingsBtn" data-i18n="settings">Ayarlar</button>
+        <button class="primary" id="newBtn" data-i18n="newDownload">+ Yeni İndirme</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <button id="pauseAllBtn" data-i18n="pauseAll">Tümünü Duraklat</button>
+        <button id="resumeAllBtn" data-i18n="resumeAll">Tümünü Devam Ettir</button>
+        <button id="clearDoneBtn" data-i18n="clearDone">Bitenleri Temizle</button>
+        <button id="extBtn" data-i18n="extBtn">Tarayıcı Eklentisi</button>
+        <button id="updateBtn" data-i18n="checkUpdates">Güncelleme Kontrol Et</button>
+      </div>
+      <input class="search-box" id="searchInput" type="text" placeholder="Listede ara..." />
+    </div>
+
+    <main class="list-wrap" id="downloadList"></main>
+  </div>
+
+  <!-- Yeni İndirme Modalı -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <h2 data-i18n="addTitle">Yeni İndirme Ekle</h2>
+      <div class="field">
+        <label data-i18n="urlLabel">Bağlantı (URL) — Direkt dosya, YouTube, Instagram, X, TikTok, Vimeo, Facebook, LinkedIn, Behance, Pinterest, Reddit, Twitch</label>
+        <textarea id="urlInput" rows="3" placeholder="https://..."></textarea>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label data-i18n="modeLabel">İndirme Türü</label>
+          <select id="modeSelect">
+            <option value="auto" data-i18n="modeAuto">Otomatik Algıla</option>
+            <option value="file" data-i18n="modeFile">Çok Parçalı Dosya (Turbo)</option>
+            <option value="video" data-i18n="modeVideo">Video / Sosyal Medya (yt-dlp)</option>
+            <option value="audio" data-i18n="modeAudio">Sadece Ses (MP3/M4A)</option>
+            <option value="subtitles" data-i18n="modeSub">Altyazı (.SRT)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label data-i18n="qualityLabel">Kalite</label>
+          <select id="qualitySelect">
+            <option value="best">En İyi (Best)</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="cancelAddBtn" data-i18n="cancel">İptal</button>
+        <button class="primary" id="startAddBtn" data-i18n="start">İndirmeyi Başlat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ayarlar Modalı -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h2 data-i18n="settingsTitle">Ayarlar</h2>
+      <div class="field">
+        <label data-i18n="folderLabel">İndirme Klasörü</label>
+        <div class="row">
+          <input type="text" id="folderInput" readonly />
+          <button id="pickFolderBtn" style="flex:0" data-i18n="choose">Seç...</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label data-i18n="segmentsLabel">Parça Sayısı (Turbo)</label>
+          <input type="number" id="segmentsInput" min="1" max="32" value="12" />
+        </div>
+        <div class="field">
+          <label data-i18n="repoLabel">GitHub Güncelleme Deposu</label>
+          <input type="text" id="repoInput" value="oerium/Oer-Download-Manager" />
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="toolsLabel">Video Motoru (yt-dlp.exe)</label>
+        <div class="row">
+          <div class="pill-note" id="ytdlpStatus" style="flex:1">Kontrol ediliyor...</div>
+          <button id="installYtDlpBtn" style="flex:0" data-i18n="installYtDlp">yt-dlp İndir / Güncelle</button>
+        </div>
+      </div>
+      <div class="pill-note" data-i18n="extHint">
+        Tarayıcı eklentisini Chrome, Edge, Opera veya Brave'de yüklemek için "Tarayıcı Eklentisi" butonuna tıklayın, açılan klasörü chrome://extensions sayfasında Geliştirici Modu açıkken "Paketlenmemiş öğe yükle" ile seçin.
+      </div>
+      <div class="modal-footer">
+        <button id="closeSettingsBtn" data-i18n="close">Kapat</button>
+        <button class="primary" id="saveSettingsBtn" data-i18n="save">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

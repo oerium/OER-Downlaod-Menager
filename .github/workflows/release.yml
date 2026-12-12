@@ -1,4 +1,4 @@
-name: Release macOS DMG & ZIP
+name: Release macOS & Windows (Unified)
 
 on:
   push:
@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   build-macos:
+    name: macOS (.dmg + .zip)
     runs-on: macos-14
     steps:
       - name: Kaynak kodunu al
@@ -33,7 +34,7 @@ jobs:
             echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: OER Download Manager derle ve DMG/ZIP paketle
+      - name: macOS uygulaması derle ve DMG/ZIP paketle
         env:
           VERSION: ${{ steps.ver.outputs.VERSION }}
           SKIP_INSTALL: '1'
@@ -42,12 +43,89 @@ jobs:
           ./kur.sh
           ls -lh build/
 
-      - name: GitHub Release yayınla (Ücretsiz)
+      - name: macOS paketlerini aktar
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: |
+            build/*.dmg
+            build/*.zip
+
+  build-windows:
+    name: Windows (Setup .exe + Portable .exe)
+    runs-on: windows-latest
+    steps:
+      - name: Kaynak kodunu al
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sürüm numarasını belirle
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Windows sürümünü eşitle ve kurulum paketlerini derle
+        working-directory: windows
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${{ steps.ver.outputs.VERSION }}';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
+          npm install
+          npm run build:win
+          ls -lh dist/
+
+      - name: Windows paketlerini aktar
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            windows/dist/*.exe
+
+  publish-release:
+    name: Birleşik GitHub Release Yayınla
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sürüm bilgisi
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: macOS ve Windows paketlerini indir
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Tek GitHub Release üzerinde macOS + Windows yayınla (Ücretsiz)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.TAG }}
-          name: OER Download Manager ${{ steps.ver.outputs.VERSION }}
+          name: OER Download Manager ${{ steps.ver.outputs.VERSION }} (macOS & Windows)
           generate_release_notes: true
+          body: |
+            ### Kurulum
+            - **macOS:** `.dmg` dosyasını açıp uygulamayı `Applications` klasörüne sürükleyin. İlk açılışta uyarı çıkarsa uygulamaya **Sağ Tık → Aç** deyin.
+            - **Windows:** `OER-Download-Manager-Setup-${{ steps.ver.outputs.VERSION }}.exe` (veya `Portable.exe`) dosyasını çalıştırın. İlk açılışta Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** deyin.
+
+            Her iki platform da yeni sürümleri bu sayfadan otomatik kontrol eder.
           files: |
-            build/*.dmg
-            build/*.zip
+            release-assets/macos-release/*
+            release-assets/windows-release/*

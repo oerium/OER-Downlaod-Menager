@@ -1,0 +1,64 @@
+{
+  "name": "oer-download-manager",
+  "productName": "OER Download Manager",
+  "version": "1.0.0",
+  "description": "OER Download Manager — macOS & Windows hızlı çok parçalı indirme ve sosyal medya (YouTube, Instagram, 11 platform) yöneticisi",
+  "author": "Okan Erdağı",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.okanerdagi.oer-download-manager",
+    "productName": "OER Download Manager",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "styles.css",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../Extension",
+        "to": "ChromeExtension",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OER Download Manager",
+      "artifactName": "OER-Download-Manager-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "OER-Download-Manager-${version}-Portable.exe"
+    }
+  }
+}
