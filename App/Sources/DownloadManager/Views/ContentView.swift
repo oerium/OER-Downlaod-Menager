@@ -107,7 +107,6 @@ struct ContentView: View {
                     statPill(title: settings.L("Hız", "Speed"), value: store.totalSpeed > 0 ? Fmt.speed(store.totalSpeed) : "0 KB/s", icon: "gauge.with.dots.needle.67percent", accent: oerMint)
                     statPill(title: settings.L("Biten", "Done"), value: "\(store.items.filter { $0.isFinished }.count)", icon: "checkmark.seal.fill", accent: oerEmerald)
                 }
-                langToggleButton
                 newDownloadButton(compact: false)
             }
 
@@ -116,7 +115,6 @@ struct ContentView: View {
                 brandBlock(showSubtitle: false, compactTitle: false)
                 Spacer(minLength: 6)
                 compactStatBar
-                langToggleButton
                 newDownloadButton(compact: false)
             }
 
@@ -124,7 +122,6 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 brandBlock(showSubtitle: false, compactTitle: true)
                 Spacer(minLength: 4)
-                langToggleButton
                 newDownloadButton(compact: true)
             }
         }
@@ -154,7 +151,7 @@ struct ContentView: View {
                     Text(compactTitle ? "OER DM" : "OER Download Manager")
                         .font(.system(size: 13.5, weight: .bold))
                         .lineLimit(1)
-                    Text("v1.0")
+                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.1")")
                         .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
@@ -198,24 +195,6 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private var langToggleButton: some View {
-        Button {
-            settings.appLanguage = settings.isTurkish ? "en" : "tr"
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "globe")
-                    .font(.system(size: 11, weight: .semibold))
-                Text(settings.isTurkish ? "TR → EN" : "EN → TR")
-                    .font(.system(size: 11, weight: .bold))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-        }
-        .buttonStyle(.bordered)
-        .fixedSize(horizontal: true, vertical: false)
-        .help(settings.L("Tek tıkla İngilizce'ye geç", "Switch to Turkish in one click"))
-    }
 
     private func newDownloadButton(compact: Bool) -> some View {
         Button { showAdd = true } label: {
