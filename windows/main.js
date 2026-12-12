@@ -11,7 +11,7 @@ const crypto = require('crypto');
 
 const BRIDGE_PORT = 48219;
 const DEFAULT_REPO = 'oerium/OER-Downlaod-Menager';
-const EXT_VERSION = '1.4.1';
+const EXT_VERSION = '1.4.2';
 const CAPTURE_EXTS = ['zip', 'rar', '7z', 'exe', 'msi', 'dmg', 'pkg', 'iso', 'pdf', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'flac'];
 
 const SOCIAL_HOSTS = [
@@ -393,13 +393,14 @@ async function startVideoOrSocialDownload(item) {
   }
 
   const opts = item.options || {};
-  if (opts.mode === 'audio' || opts.mode === 'mp3' || opts.mode === 'wav' || opts.mode === 'm4a' || opts.audioOnly) {
-    const fmt = ['mp3', 'wav', 'm4a'].includes(opts.mode) ? opts.mode : 'mp3';
+  const audioFmt = opts.audioFormat || (['mp3', 'wav', 'm4a'].includes(opts.mode) ? opts.mode : '');
+  if (opts.mode === 'audio' || audioFmt || opts.audioOnly) {
+    const fmt = ['mp3', 'wav', 'm4a'].includes(audioFmt) ? audioFmt : 'mp3';
     args.push('-f', 'ba/b', '-x', '--audio-format', fmt, '--audio-quality', '0');
   } else if (opts.mode === 'subtitles' || opts.subtitlesOnly) {
     args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'tr,en', '--sub-format', 'srt/vtt/best', '--sleep-subtitles', '2', '--ignore-errors');
   } else {
-    const q = opts.quality || 'best';
+    const q = opts.quality || (opts.maxHeight ? String(opts.maxHeight) : 'best');
     if (q !== 'best' && /^\d+$/.test(String(q))) {
       args.push('-f', `bv*[height<=${q}][ext=mp4]+ba[ext=m4a]/b[height<=${q}][ext=mp4]/b[height<=${q}]/best`);
     } else {

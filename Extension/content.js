@@ -171,11 +171,22 @@
         width: 72px; padding: 4px 6px; border-radius: 6px; font-size: 11px;
         background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #fff;
       }
+      .oer-yt-select {
+        width: 100%; padding: 5px 8px; border-radius: 6px; font-size: 11.5px;
+        background: #1c1c1f; border: 1px solid rgba(255,255,255,0.12); color: #f4f4f5; outline: none;
+      }
       .oer-yt-mini-btn {
         padding: 4px 9px; border-radius: 6px; border: 1px solid rgba(16,185,129,0.4);
-        background: rgba(16,185,129,0.14); color: #34d399; font-size: 11px; font-weight: 600; cursor: pointer;
+        background: rgba(16,185,129,0.14); color: #34d399; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
       }
       .oer-yt-mini-btn:hover { background: rgba(16,185,129,0.26); }
+      .oer-yt-primary-btn {
+        width: 100%; margin-top: 4px; padding: 7px 10px; border-radius: 7px; border: none;
+        background: #10b981; color: #052e16; font-size: 12px; font-weight: 700; cursor: pointer;
+        transition: background .14s ease;
+      }
+      .oer-yt-primary-btn:hover { background: #34d399; }
+      .oer-yt-trim-label { font-size: 11px; color: #a1a1aa; min-width: 52px; }
 
       /* Cinema Mode Overlay & Floating Mini Player */
       #oer-cinema-backdrop {
@@ -362,6 +373,7 @@
       thumb:   '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>',
       cc:      '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10a2 2 0 1 0 0 4M16 10a2 2 0 1 0 0 4"/></svg>',
       shot:    '<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+      trim:    '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
       moon:    '<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
       bulb:    '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
       pip:     '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg>',
@@ -387,6 +399,15 @@
       if (parts.length === 1) return parts[0];
       if (parts.length === 2) return parts[0] * 60 + parts[1];
       return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+
+    function fmtTime(sec) {
+      const total = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const pad = (x) => String(x).padStart(2, '0');
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
     }
 
     // Cinema backdrop & Volume OSD
@@ -649,10 +670,60 @@
         a.click();
         showToast('✓ Kare kaydedildi (.PNG)');
       }));
+
+      // 4) Video Kes / Aralık Seçerek İndir Popover (Makas)
+      const trimPop = document.createElement('div');
+      trimPop.className = 'oer-yt-pop';
+      trimPop.style.minWidth = '260px';
+      trimPop.innerHTML = '<div class="oer-yt-pop-title">Video Kes — Aralık Seçerek İndir</div>'
+        + '<div class="oer-yt-pop-row"><span class="oer-yt-trim-label">Başlangıç</span><input class="oer-yt-input" id="oer-cut-s" placeholder="00:00" style="flex:1"><button type="button" class="oer-yt-mini-btn" id="oer-cut-s-now">Şu An</button></div>'
+        + '<div class="oer-yt-pop-row"><span class="oer-yt-trim-label">Bitiş</span><input class="oer-yt-input" id="oer-cut-e" placeholder="01:30" style="flex:1"><button type="button" class="oer-yt-mini-btn" id="oer-cut-e-now">Şu An</button></div>'
+        + '<div class="oer-yt-pop-row"><select class="oer-yt-select" id="oer-cut-fmt">'
+        + '<option value="v:1080">Video — MP4 (1080p Full HD)</option>'
+        + '<option value="v:2160">Video — MP4 (4K Ultra HD)</option>'
+        + '<option value="v:720">Video — MP4 (720p HD)</option>'
+        + '<option value="a:mp3">Ses — MP3 (320k)</option>'
+        + '<option value="a:wav">Ses — WAV (48kHz Kurgu)</option>'
+        + '<option value="a:m4a">Ses — M4A (Apple AAC)</option>'
+        + '</select></div>'
+        + '<div class="oer-yt-pop-row"><button type="button" class="oer-yt-primary-btn" id="oer-cut-go">✂️ Aralığı İndir</button></div>';
+      trimPop.querySelector('#oer-cut-s-now').addEventListener('click', () => {
+        const v = getVideo();
+        if (v) trimPop.querySelector('#oer-cut-s').value = fmtTime(v.currentTime);
+      });
+      trimPop.querySelector('#oer-cut-e-now').addEventListener('click', () => {
+        const v = getVideo();
+        if (v) trimPop.querySelector('#oer-cut-e').value = fmtTime(v.currentTime);
+      });
+      trimPop.querySelector('#oer-cut-go').addEventListener('click', () => {
+        const ts = trimPop.querySelector('#oer-cut-s').value.trim();
+        const te = trimPop.querySelector('#oer-cut-e').value.trim();
+        if (!ts && !te) {
+          showToast('! Başlangıç veya bitiş süresi girin');
+          return;
+        }
+        const sel = trimPop.querySelector('#oer-cut-fmt').value;
+        const options = { trimStart: ts || undefined, trimEnd: te || undefined };
+        if (sel.startsWith('a:')) {
+          options.audioFormat = sel.slice(2);
+          options.mode = sel.slice(2);
+        } else {
+          options.maxHeight = parseInt(sel.slice(2), 10) || 1080;
+          options.quality = String(options.maxHeight);
+        }
+        trimPop.classList.remove('open');
+        sendDownload({ type: 'download', url: location.href, referer: location.href, kind: 'video', options }, showToast);
+      });
+
+      leftGroup.appendChild(makeBtn('oer-btn-trim', 'trim', 'Video Kes (Aralık Seçerek İndir)', () => {
+        closeAllPops(trimPop);
+        trimPop.classList.toggle('open');
+      }));
       leftGroup.appendChild(toast);
       leftGroup.appendChild(vidPop);
       leftGroup.appendChild(audPop);
       leftGroup.appendChild(ccPop);
+      leftGroup.appendChild(trimPop);
 
       // Right Group: Loop Popover + More Popover
       const loopPop = document.createElement('div');
