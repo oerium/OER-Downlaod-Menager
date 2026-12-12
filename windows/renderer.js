@@ -237,7 +237,7 @@ document.getElementById('settingsBtn').addEventListener('click', () => {
   if (currentState?.settings) {
     document.getElementById('folderInput').value = currentState.settings.downloadDir || '';
     document.getElementById('segmentsInput').value = currentState.settings.segmentCount || 12;
-    document.getElementById('repoInput').value = currentState.settings.githubUpdateRepo || 'oerium/Oer-Download-Manager';
+    document.getElementById('repoInput').value = currentState.settings.githubUpdateRepo || 'oerium/OER-Downlaod-Menager';
   }
   settingsModal.classList.add('open');
 });
@@ -250,7 +250,7 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
   await window.oer.updateSettings({
     downloadDir: document.getElementById('folderInput').value.trim(),
     segmentCount: Math.max(1, Math.min(32, parseInt(document.getElementById('segmentsInput').value, 10) || 12)),
-    githubUpdateRepo: document.getElementById('repoInput').value.trim() || 'oerium/Oer-Download-Manager'
+    githubUpdateRepo: document.getElementById('repoInput').value.trim() || 'oerium/OER-Downlaod-Menager'
   });
   settingsModal.classList.remove('open');
 });

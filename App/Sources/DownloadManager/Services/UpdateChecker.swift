@@ -8,7 +8,7 @@ final class UpdateChecker: ObservableObject {
     static var repo: String {
         let configured = AppSettings.shared.githubUpdateRepo.trimmingCharacters(in: .whitespacesAndNewlines)
         return (configured.isEmpty || configured == "okanerdagi/oer-download-manager")
-            ? "oerium/Oer-Download-Manager"
+            ? "oerium/OER-Downlaod-Menager"
             : configured
     }
     static var releasesPage: URL {

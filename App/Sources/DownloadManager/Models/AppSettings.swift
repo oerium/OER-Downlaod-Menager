@@ -101,8 +101,8 @@ final class AppSettings: ObservableObject {
         if let savedRepo, !savedRepo.isEmpty, savedRepo != "okanerdagi/oer-download-manager" {
             githubUpdateRepo = savedRepo
         } else {
-            githubUpdateRepo = "oerium/Oer-Download-Manager"
-            defaults.set("oerium/Oer-Download-Manager", forKey: "githubUpdateRepo")
+            githubUpdateRepo = "oerium/OER-Downlaod-Menager"
+            defaults.set("oerium/OER-Downlaod-Menager", forKey: "githubUpdateRepo")
         }
         subtitleLanguages = defaults.string(forKey: "subtitleLanguages") ?? "tr,en"
         appLanguage = defaults.string(forKey: "appLanguage") ?? "tr"

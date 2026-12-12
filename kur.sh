@@ -154,7 +154,7 @@ OER Download Manager — Kurulum ve İlk Açılış
    - Uygulama simgesine SAĞ TIKLAYIN -> "Aç" (Open) seçeneğine tıklayın -> açılan pencerede tekrar "Aç" deyin.
    - macOS Sequoia (15+) kullanıyorsanız: Sistem Ayarları -> Gizlilik ve Güvenlik -> en altta "Yine de Aç" butonuna tıklayın.
 4. Uygulama açıldığında üst menü çubuğunda indirme simgesi görünür.
-   Güncellemeler GitHub Releases (oerium/Oer-Download-Manager) üzerinden ücretsiz ve otomatik kontrol edilir.
+   Güncellemeler GitHub Releases (oerium/OER-Downlaod-Menager) üzerinden ücretsiz ve otomatik kontrol edilir.
 TXT
 if hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
   DMG_OK=1

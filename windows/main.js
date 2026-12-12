@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 
 const BRIDGE_PORT = 48219;
-const DEFAULT_REPO = 'oerium/Oer-Download-Manager';
+const DEFAULT_REPO = 'oerium/OER-Downlaod-Menager';
 const EXT_VERSION = '1.4.1';
 const CAPTURE_EXTS = ['zip', 'rar', '7z', 'exe', 'msi', 'dmg', 'pkg', 'iso', 'pdf', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'flac'];
 
@@ -608,7 +608,7 @@ function startBridgeServer() {
   });
 }
 
-// ---------- GitHub Releases Auto-Updater (Unified with macOS: oerium/Oer-Download-Manager) ----------
+// ---------- GitHub Releases Auto-Updater (Unified with macOS: oerium/OER-Downlaod-Menager) ----------
 function isNewerVersion(a, b) {
   const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
