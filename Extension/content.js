@@ -127,6 +127,20 @@
       html:not([dark]) .oer-yt-icon-btn:hover { background: rgba(0,0,0,0.07); color: #09090b; }
       .oer-yt-icon-btn.active { color: #10b981; opacity: 1; background: rgba(16,185,129,0.12); }
       .oer-yt-icon-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+      .oer-yt-speed-btn {
+        position: relative; display: inline-flex; align-items: center; justify-content: center;
+        min-width: 38px; height: 26px; padding: 0 7px; border-radius: 6px;
+        border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05);
+        color: inherit; font-size: 11px; font-weight: 700; cursor: pointer; opacity: 0.88;
+        transition: background .14s ease, color .14s ease, border-color .14s ease;
+      }
+      .oer-yt-speed-btn:hover { background: rgba(255,255,255,0.12); opacity: 1; color: #fff; }
+      .oer-yt-speed-btn.active { color: #10b981; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.14); opacity: 1; }
+      .oer-yt-speed-btn[data-tip]:hover::after {
+        content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+        white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: rgba(24,24,27,0.96); color: #f4f4f5;
+        border: 1px solid rgba(255,255,255,0.1); font-size: 11px; font-weight: 500; pointer-events: none; z-index: 9999;
+      }
       .oer-yt-icon-btn[data-tip]:hover::after {
         content: attr(data-tip);
         position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
@@ -379,7 +393,10 @@
       pip:     '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg>',
       float:   '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="13" height="13" rx="2"/><rect x="8" y="8" width="13" height="13" rx="2"/></svg>',
       loop:    '<svg viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
-      more:    '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/></svg>',
+      wheel:   '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+      noComm:  '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>',
+      tabPaus: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>',
+      search:  '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
       close:   '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
       expand:  '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
     };
@@ -761,57 +778,6 @@
         }
       });
 
-      const morePop = document.createElement('div');
-      morePop.className = 'oer-yt-pop right';
-      morePop.innerHTML = `<div class="oer-yt-pop-title">Oynatıcı ve Sayfa Kontrolleri</div>`;
-
-      function addToggleItem(label, badge, initial, onToggle) {
-        const it = document.createElement('button');
-        it.type = 'button'; it.className = 'oer-yt-pop-item' + (initial ? ' active' : '');
-        it.innerHTML = `<span>${label}</span><span class="oer-yt-pop-badge">${badge}</span>`;
-        it.addEventListener('click', () => {
-          const next = onToggle();
-          it.classList.toggle('active', !!next);
-        });
-        morePop.appendChild(it);
-      }
-
-      addToggleItem('Fare Tekerleği ile Ses', 'TEKER', ytPrefs.wheelVolume, () => {
-        ytPrefs.wheelVolume = !ytPrefs.wheelVolume;
-        showToast(ytPrefs.wheelVolume ? 'Tekerlek sesi açık' : 'Tekerlek sesi kapalı');
-        return ytPrefs.wheelVolume;
-      });
-      addToggleItem('Yorumlar Bölümünü Gizle', 'GİZLE', ytPrefs.hideComments, () => {
-        ytPrefs.hideComments = !ytPrefs.hideComments;
-        document.body.classList.toggle('oer-hide-comments', ytPrefs.hideComments);
-        return ytPrefs.hideComments;
-      });
-      addToggleItem('Sekmeden Çıkınca Duraklat', 'OTOM.', ytPrefs.pauseOnBlur, () => {
-        ytPrefs.pauseOnBlur = !ytPrefs.pauseOnBlur;
-        return ytPrefs.pauseOnBlur;
-      });
-      addToggleItem('Video İzlerken Hızlı Arama', 'ARA', false, () => {
-        morePop.classList.remove('open');
-        const input = document.querySelector('input#search, input[name="search_query"]');
-        if (input) { input.focus(); input.select(); }
-        return false;
-      });
-
-      const speedRow = document.createElement('div');
-      speedRow.className = 'oer-yt-pop-row';
-      speedRow.style.justifyContent = 'space-between';
-      [0.75, 1, 1.25, 1.5, 2].forEach((sp) => {
-        const sb = document.createElement('button');
-        sb.type = 'button'; sb.className = 'oer-yt-mini-btn';
-        sb.textContent = `${sp}x`;
-        sb.addEventListener('click', () => {
-          const v = getVideo();
-          if (v) { v.playbackRate = sp; showToast(`Hız: ${sp}x`); }
-        });
-        speedRow.appendChild(sb);
-      });
-      morePop.appendChild(speedRow);
-
       rightGroup.appendChild(makeBtn('oer-btn-dim', 'moon', 'Odak Modu (Çevreyi Yumuşat)', (b) => {
         ytPrefs.focusDim = !ytPrefs.focusDim;
         document.body.classList.toggle('oer-focus-dim', ytPrefs.focusDim);
@@ -840,9 +806,56 @@
       rightGroup.appendChild(makeBtn('oer-btn-loop', 'loop', 'Gelişmiş Tekrarlayıcı (Loop / A–B)', () => {
         closeAllPops(loopPop); loopPop.classList.toggle('open');
       }));
-      rightGroup.appendChild(makeBtn('oer-btn-more', 'more', 'Daha Fazla', () => {
-        closeAllPops(morePop); morePop.classList.toggle('open');
+
+      const sepMid = document.createElement('span');
+      sepMid.className = 'oer-yt-sep';
+      rightGroup.appendChild(sepMid);
+
+      const wheelBtn = makeBtn('oer-btn-wheel', 'wheel', 'Fare Tekerleği ile Ses', (b) => {
+        ytPrefs.wheelVolume = !ytPrefs.wheelVolume;
+        b.classList.toggle('active', ytPrefs.wheelVolume);
+        showToast(ytPrefs.wheelVolume ? 'Tekerlek sesi açık' : 'Tekerlek sesi kapalı');
+      });
+      if (ytPrefs.wheelVolume) wheelBtn.classList.add('active');
+      rightGroup.appendChild(wheelBtn);
+
+      rightGroup.appendChild(makeBtn('oer-btn-nocomm', 'noComm', 'Yorumlar Bölümünü Gizle', (b) => {
+        ytPrefs.hideComments = !ytPrefs.hideComments;
+        document.body.classList.toggle('oer-hide-comments', ytPrefs.hideComments);
+        b.classList.toggle('active', ytPrefs.hideComments);
+        showToast(ytPrefs.hideComments ? 'Yorumlar gizlendi' : 'Yorumlar gösteriliyor');
       }));
+
+      rightGroup.appendChild(makeBtn('oer-btn-blur', 'tabPaus', 'Sekmeden Çıkınca Duraklat', (b) => {
+        ytPrefs.pauseOnBlur = !ytPrefs.pauseOnBlur;
+        b.classList.toggle('active', ytPrefs.pauseOnBlur);
+        showToast(ytPrefs.pauseOnBlur ? 'Sekme dışı duraklatma açık' : 'Sekme dışı duraklatma kapalı');
+      }));
+
+      rightGroup.appendChild(makeBtn('oer-btn-search', 'search', 'Video İzlerken Hızlı Arama', () => {
+        const input = document.querySelector('input#search, input[name="search_query"]');
+        if (input) { input.focus(); input.select(); }
+      }));
+
+      const speeds = [1, 1.25, 1.5, 2, 0.75];
+      let spIdx = 0;
+      const speedBtn = document.createElement('button');
+      speedBtn.type = 'button';
+      speedBtn.id = 'oer-btn-speed';
+      speedBtn.className = 'oer-yt-speed-btn';
+      speedBtn.textContent = '1x';
+      speedBtn.setAttribute('data-tip', 'Oynatma Hızı (1x / 1.25x / 1.5x / 2x / 0.75x)');
+      speedBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        spIdx = (spIdx + 1) % speeds.length;
+        const sp = speeds[spIdx];
+        const v = getVideo();
+        if (v) v.playbackRate = sp;
+        speedBtn.textContent = `${sp}x`;
+        speedBtn.classList.toggle('active', sp !== 1);
+        showToast(`Hız: ${sp}x`);
+      });
+      rightGroup.appendChild(speedBtn);
 
       const sep = document.createElement('span');
       sep.className = 'oer-yt-sep';
@@ -860,7 +873,6 @@
       });
       rightGroup.appendChild(compactBtn);
       rightGroup.appendChild(loopPop);
-      rightGroup.appendChild(morePop);
 
       dock.appendChild(leftGroup);
       dock.appendChild(rightGroup);

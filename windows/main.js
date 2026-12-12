@@ -11,7 +11,7 @@ const crypto = require('crypto');
 
 const BRIDGE_PORT = 48219;
 const DEFAULT_REPO = 'oerium/OER-Downlaod-Menager';
-const EXT_VERSION = '1.4.2';
+const EXT_VERSION = '1.4.3';
 const CAPTURE_EXTS = ['zip', 'rar', '7z', 'exe', 'msi', 'dmg', 'pkg', 'iso', 'pdf', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'flac'];
 
 const SOCIAL_HOSTS = [

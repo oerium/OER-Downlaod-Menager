@@ -2,7 +2,9 @@
 
 **macOS ve Windows için sıfır maliyetli, reklamsız, çok parçalı indirme ve medya stüdyosu.**
 
-**Platform:** macOS (Apple Silicon & Intel) & Windows · **Sürüm:** v1.2.0 · **Lisans:** Ücretsiz & Açık Kaynak
+**Platform:** macOS (Apple Silicon & Intel) & Windows · **Sürüm:** v1.2.1 · **Lisans:** Ücretsiz & Açık Kaynak
+
+![OER Download Manager — 1 Dakikalık Kullanım Tanıtımı](docs/kurulum/OER-Download-Manager-Tanitim.gif)
 
 ---
 
