@@ -73,8 +73,10 @@
           <select id="modeSelect">
             <option value="auto" data-i18n="modeAuto">Otomatik Algıla</option>
             <option value="file" data-i18n="modeFile">Çok Parçalı Dosya (Turbo)</option>
-            <option value="video" data-i18n="modeVideo">Video / Sosyal Medya (yt-dlp)</option>
-            <option value="audio" data-i18n="modeAudio">Sadece Ses (MP3/M4A)</option>
+            <option value="video" data-i18n="modeVideo">Video / Sosyal Medya (MP4)</option>
+            <option value="mp3" data-i18n="modeMp3">Hızlı Dönüştür: MP3 (Ses)</option>
+            <option value="wav" data-i18n="modeWav">Hızlı Dönüştür: WAV (Kurgu Sesi)</option>
+            <option value="m4a" data-i18n="modeM4a">Hızlı Dönüştür: M4A (AAC)</option>
             <option value="subtitles" data-i18n="modeSub">Altyazı (.SRT)</option>
           </select>
         </div>
@@ -82,10 +84,22 @@
           <label data-i18n="qualityLabel">Kalite</label>
           <select id="qualitySelect">
             <option value="best">En İyi (Best)</option>
-            <option value="1080">1080p</option>
-            <option value="720">720p</option>
+            <option value="2160">4K (2160p)</option>
+            <option value="1440">2K (1440p)</option>
+            <option value="1080">Full HD (1080p)</option>
+            <option value="720">HD (720p)</option>
             <option value="480">480p</option>
           </select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label data-i18n="trimStartLabel">Başlangıç (İsteğe Bağlı, örn. 01:15)</label>
+          <input type="text" id="trimStartInput" placeholder="00:00" />
+        </div>
+        <div class="field">
+          <label data-i18n="trimEndLabel">Bitiş (İsteğe Bağlı, örn. 02:45)</label>
+          <input type="text" id="trimEndInput" placeholder="00:00" />
         </div>
       </div>
       <div class="modal-footer">
@@ -112,9 +126,13 @@
           <input type="number" id="segmentsInput" min="1" max="32" value="12" />
         </div>
         <div class="field">
-          <label data-i18n="repoLabel">GitHub Güncelleme Deposu</label>
-          <input type="text" id="repoInput" value="oerium/OER-Downlaod-Menager" />
+          <label data-i18n="speedLimitLabel">Hız Limiti (KB/s, 0 = Sınırsız)</label>
+          <input type="number" id="speedLimitInput" min="0" max="1000000" value="0" />
         </div>
+      </div>
+      <div class="field">
+        <label data-i18n="repoLabel">GitHub Güncelleme Deposu</label>
+        <input type="text" id="repoInput" value="oerium/OER-Downlaod-Menager" />
       </div>
       <div class="field">
         <label data-i18n="toolsLabel">Video Motoru (yt-dlp.exe)</label>

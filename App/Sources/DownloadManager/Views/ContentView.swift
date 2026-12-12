@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var sortOrder = [KeyPathComparator(\DownloadItem.createdAt, order: .reverse)]
     @State private var showCategories = true
     @State private var showOnboarding = false
+    @State private var convertNotice: String? = nil
 
     private var filtered: [DownloadItem] {
         var list = store.items
@@ -63,6 +64,14 @@ struct ContentView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $showAdd) { AddDownloadView() }
         .sheet(isPresented: $showOnboarding) { OnboardingView() }
+        .alert(settings.L("Hızlı Dönüştürme", "Quick Convert"), isPresented: Binding(
+            get: { convertNotice != nil },
+            set: { if !$0 { convertNotice = nil } }
+        )) {
+            Button(settings.L("Tamam", "OK")) { convertNotice = nil }
+        } message: {
+            Text(convertNotice ?? "")
+        }
         .onAppear { if !settings.onboardingDone { showOnboarding = true } }
         .onReceive(NotificationCenter.default.publisher(for: .showAddSheet)) { _ in showAdd = true }
         .onDrop(of: [.url, .plainText], isTargeted: nil, perform: handleDrop)
@@ -392,8 +401,17 @@ struct ContentView: View {
                     NSPasteboard.general.setString(item.url.absoluteString, forType: .string)
                 }
                 if item.state == .completed {
-                    Button("Open") { store.open(item) }
-                    Button("Show in Finder") { store.revealInFinder(item) }
+                    Button(settings.L("Aç", "Open")) { store.open(item) }
+                    Button(settings.L("Finder'da Göster", "Show in Finder")) { store.revealInFinder(item) }
+                    if let path = item.finalPath, !path.isEmpty {
+                        Menu(settings.L("Hızlı Dönüştür (FFmpeg)", "Quick Convert (FFmpeg)")) {
+                            Button(settings.L("MP3 Ses (320 kbps)", "MP3 Audio (320 kbps)")) { runQuickConvert(path: path, format: "mp3") }
+                            Button(settings.L("WAV Kayıpsız Kurgu Sesi", "WAV Lossless Edit Audio")) { runQuickConvert(path: path, format: "wav") }
+                            Button(settings.L("M4A Ses (AAC)", "M4A Audio (AAC)")) { runQuickConvert(path: path, format: "m4a") }
+                            Divider()
+                            Button(settings.L("Kurguya Hazır MP4 (H.264)", "Edit-Ready MP4 (H.264)")) { runQuickConvert(path: path, format: "mp4_edit") }
+                        }
+                    }
                 }
             }
             Divider()
@@ -474,6 +492,22 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    private func runQuickConvert(path: String, format: String) {
+        let inputURL = URL(fileURLWithPath: path)
+        VideoDownloader.quickConvert(inputURL: inputURL, format: format) { result in
+            switch result {
+            case .success(let outURL):
+                NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                convertNotice = settings.L(
+                    "Dönüştürme tamamlandı: \(outURL.lastPathComponent)",
+                    "Conversion complete: \(outURL.lastPathComponent)"
+                )
+            case .failure(let err):
+                convertNotice = err.localizedDescription
+            }
+        }
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {

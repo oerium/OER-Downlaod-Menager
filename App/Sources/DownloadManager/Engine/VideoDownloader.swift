@@ -121,7 +121,7 @@ enum VideoDownloader {
         if line.hasPrefix("[Merger]") { return String(localized: "Merging video and audio (ffmpeg)…") }
         if line.hasPrefix("[VideoRemuxer]") || line.hasPrefix("[VideoConvertor]") { return String(localized: "Converting container (ffmpeg)…") }
         if line.hasPrefix("[ExtractAudio]") { return String(localized: "Extracting audio (ffmpeg)…") }
-        if line.hasPrefix("MCFMT|") {
+        if line.hasPrefix("OERFMT|") {
             let p = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard p.count >= 6 else { return nil }
             var parts: [String] = []
@@ -167,17 +167,18 @@ enum VideoDownloader {
             "--progress-template",
             "download:DMP|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
             "--print", "after_move:filepath",
-            "--print", "before_dl:MCFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s",
+            "--print", "before_dl:OERFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s",
         ]
 
         let hasTrim = !(mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
             || !(mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let isMetaOnly = mediaOptions?.subtitlesOnly == true || mediaOptions?.thumbnailOnly == true
         if !hasTrim, !isMetaOnly, let aria2 = TorrentDownloader.locate() {
-            args += [
-                "--downloader", aria2,
-                "--downloader-args", "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1"
-            ]
+            var ariaArgs = "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1"
+            if speedLimitKBps > 0 {
+                ariaArgs += " --max-overall-download-limit=\(speedLimitKBps)K"
+            }
+            args += ["--downloader", aria2, "--downloader-args", ariaArgs]
         }
 
         if isPlaylist, let itemsSel = mediaOptions?.playlistItems, !itemsSel.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -212,8 +213,8 @@ enum VideoDownloader {
             args += ["--write-subs", "--write-auto-subs", "--sub-langs", langs, "--convert-subs", "srt"]
         }
 
-        let tStart = mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let tEnd = mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let tStart = normalizeTimestamp(mediaOptions?.trimStart ?? "")
+        let tEnd = normalizeTimestamp(mediaOptions?.trimEnd ?? "")
         if !tStart.isEmpty || !tEnd.isEmpty {
             let startToken = tStart.isEmpty ? "00:00:00" : tStart
             let endToken = tEnd.isEmpty ? "inf" : tEnd
@@ -313,5 +314,97 @@ enum VideoDownloader {
             onFinish(.failure(error))
         }
         return p
+    }
+
+    /// Normalizes flexible user timestamps ("90", "1:30", "01:30", "00:01:30") into HH:MM:SS.
+    static func normalizeTimestamp(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        if s.lowercased() == "inf" { return "inf" }
+        let parts = s.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        if parts.count == 1, let total = parts.first, total >= 0 {
+            let h = total / 3600
+            let m = (total % 3600) / 60
+            let sec = total % 60
+            return String(format: "%02d:%02d:%02d", h, m, sec)
+        } else if parts.count == 2 {
+            return String(format: "00:%02d:%02d", max(0, parts[0]), max(0, parts[1]))
+        } else if parts.count == 3 {
+            return String(format: "%02d:%02d:%02d", max(0, parts[0]), max(0, parts[1]), max(0, parts[2]))
+        }
+        return s
+    }
+
+    /// One-click FFmpeg quick converter for already downloaded media files (mp3, wav, m4a, mp4_edit).
+    static func quickConvert(inputURL: URL,
+                             format: String,
+                             trimStart: String = "",
+                             trimEnd: String = "",
+                             completion: @escaping (Result<URL, Error>) -> Void) {
+        guard let ffmpeg = locateFfmpeg() else {
+            completion(.failure(DownloadFailure(message: AppSettings.shared.L(
+                "FFmpeg bulunamadı. Ayarlar → Araçlar bölümünden kurabilirsiniz.",
+                "FFmpeg not found. Install it from Settings → Tools."
+            ))))
+            return
+        }
+
+        let dir = inputURL.deletingLastPathComponent()
+        let base = inputURL.deletingPathExtension().lastPathComponent
+        let ext: String
+        let suffix: String
+        var outArgs: [String] = []
+
+        switch format {
+        case "mp3":
+            ext = "mp3"; suffix = "_oer"
+            outArgs = ["-vn", "-c:a", "libmp3lame", "-b:a", "320k"]
+        case "wav":
+            ext = "wav"; suffix = "_oer"
+            outArgs = ["-vn", "-c:a", "pcm_s16le", "-ar", "48000"]
+        case "m4a":
+            ext = "m4a"; suffix = "_oer"
+            outArgs = ["-vn", "-c:a", "aac", "-b:a", "256k"]
+        default: // mp4_edit (Premiere / AE friendly H.264 + AAC)
+            ext = "mp4"; suffix = "_kurgu"
+            outArgs = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+        }
+
+        var outputURL = dir.appendingPathComponent("\(base)\(suffix).\(ext)")
+        var idx = 1
+        while FileManager.default.fileExists(atPath: outputURL.path) {
+            outputURL = dir.appendingPathComponent("\(base)\(suffix)_\(idx).\(ext)")
+            idx += 1
+        }
+
+        var args = ["-y"]
+        let ns = normalizeTimestamp(trimStart)
+        let ne = normalizeTimestamp(trimEnd)
+        if !ns.isEmpty { args += ["-ss", ns] }
+        args += ["-i", inputURL.path]
+        if !ne.isEmpty { args += ["-to", ne] }
+        args += outArgs + [outputURL.path]
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: ffmpeg)
+            p.arguments = args
+            p.environment = environment()
+            let errPipe = Pipe()
+            p.standardError = errPipe
+            do {
+                try p.run()
+                p.waitUntilExit()
+                if p.terminationStatus == 0 {
+                    DispatchQueue.main.async { completion(.success(outputURL)) }
+                } else {
+                    let errStr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    let last = errStr.split(separator: "\n").last.map(String.init) ?? "FFmpeg exit \(p.terminationStatus)"
+                    DispatchQueue.main.async { completion(.failure(DownloadFailure(message: last))) }
+                }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
     }
 }

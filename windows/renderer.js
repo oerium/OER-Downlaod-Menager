@@ -22,16 +22,21 @@ const I18N = {
     modeLabel: 'İndirme Türü',
     modeAuto: 'Otomatik Algıla',
     modeFile: 'Çok Parçalı Dosya (Turbo)',
-    modeVideo: 'Video / Sosyal Medya (yt-dlp)',
-    modeAudio: 'Sadece Ses (MP3/M4A)',
+    modeVideo: 'Video / Sosyal Medya (MP4)',
+    modeMp3: 'Hızlı Dönüştür: MP3 (Ses)',
+    modeWav: 'Hızlı Dönüştür: WAV (Kurgu Sesi)',
+    modeM4a: 'Hızlı Dönüştür: M4A (AAC)',
     modeSub: 'Altyazı (.SRT)',
     qualityLabel: 'Kalite',
+    trimStartLabel: 'Başlangıç (İsteğe Bağlı, örn. 01:15)',
+    trimEndLabel: 'Bitiş (İsteğe Bağlı, örn. 02:45)',
     cancel: 'İptal',
     start: 'İndirmeyi Başlat',
     settingsTitle: 'Ayarlar',
     folderLabel: 'İndirme Klasörü',
     choose: 'Seç...',
     segmentsLabel: 'Parça Sayısı (Turbo)',
+    speedLimitLabel: 'Hız Limiti (KB/s, 0 = Sınırsız)',
     repoLabel: 'GitHub Güncelleme Deposu',
     toolsLabel: 'Video Motoru (yt-dlp.exe)',
     installYtDlp: 'yt-dlp İndir / Güncelle',
@@ -69,16 +74,21 @@ const I18N = {
     modeLabel: 'Download Type',
     modeAuto: 'Auto Detect',
     modeFile: 'Multi-Segment File (Turbo)',
-    modeVideo: 'Video / Social Media (yt-dlp)',
-    modeAudio: 'Audio Only (MP3/M4A)',
+    modeVideo: 'Video / Social Media (MP4)',
+    modeMp3: 'Quick Convert: MP3 (Audio)',
+    modeWav: 'Quick Convert: WAV (Edit Audio)',
+    modeM4a: 'Quick Convert: M4A (AAC)',
     modeSub: 'Subtitles (.SRT)',
     qualityLabel: 'Quality',
+    trimStartLabel: 'Start Time (Optional, e.g. 01:15)',
+    trimEndLabel: 'End Time (Optional, e.g. 02:45)',
     cancel: 'Cancel',
     start: 'Start Download',
     settingsTitle: 'Settings',
     folderLabel: 'Download Folder',
     choose: 'Browse...',
     segmentsLabel: 'Parallel Segments (Turbo)',
+    speedLimitLabel: 'Speed Limit (KB/s, 0 = Unlimited)',
     repoLabel: 'GitHub Update Repo',
     toolsLabel: 'Video Engine (yt-dlp.exe)',
     installYtDlp: 'Install / Update yt-dlp',
@@ -223,11 +233,15 @@ document.getElementById('startAddBtn').addEventListener('click', async () => {
   if (!raw) return;
   const mode = document.getElementById('modeSelect').value;
   const quality = document.getElementById('qualitySelect').value;
+  const trimStart = (document.getElementById('trimStartInput')?.value || '').trim();
+  const trimEnd = (document.getElementById('trimEndInput')?.value || '').trim();
   const urls = raw.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
   for (const url of urls) {
-    await window.oer.addDownload({ url, options: { mode, quality } });
+    await window.oer.addDownload({ url, options: { mode, quality, trimStart, trimEnd } });
   }
   document.getElementById('urlInput').value = '';
+  if (document.getElementById('trimStartInput')) document.getElementById('trimStartInput').value = '';
+  if (document.getElementById('trimEndInput')) document.getElementById('trimEndInput').value = '';
   addModal.classList.remove('open');
 });
 
@@ -237,6 +251,7 @@ document.getElementById('settingsBtn').addEventListener('click', () => {
   if (currentState?.settings) {
     document.getElementById('folderInput').value = currentState.settings.downloadDir || '';
     document.getElementById('segmentsInput').value = currentState.settings.segmentCount || 12;
+    document.getElementById('speedLimitInput').value = currentState.settings.speedLimitKBps || 0;
     document.getElementById('repoInput').value = currentState.settings.githubUpdateRepo || 'oerium/OER-Downlaod-Menager';
   }
   settingsModal.classList.add('open');
@@ -250,6 +265,7 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
   await window.oer.updateSettings({
     downloadDir: document.getElementById('folderInput').value.trim(),
     segmentCount: Math.max(1, Math.min(32, parseInt(document.getElementById('segmentsInput').value, 10) || 12)),
+    speedLimitKBps: Math.max(0, parseInt(document.getElementById('speedLimitInput').value, 10) || 0),
     githubUpdateRepo: document.getElementById('repoInput').value.trim() || 'oerium/OER-Downlaod-Menager'
   });
   settingsModal.classList.remove('open');

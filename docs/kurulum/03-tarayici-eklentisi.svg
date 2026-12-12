@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1113"/>
+      <stop offset="100%" stop-color="#13191d"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="540" rx="20" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="4" fill="url(#accent)"/>
+
+  <!-- Header -->
+  <rect x="44" y="34" width="44" height="44" rx="12" fill="url(#accent)"/>
+  <path d="M66 45v18m-7-6l7 7 7-7" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="104" y="54" fill="#f1f5f9" font-family="-apple-system, Segoe UI, sans-serif" font-size="24" font-weight="700">Tarayıcı Eklentisi Kurulumu (Chrome / Edge / Opera / Brave)</text>
+  <text x="104" y="76" fill="#94a3b8" font-family="-apple-system, Segoe UI, sans-serif" font-size="14">YouTube Studio barı, Instagram, X, TikTok ve 11 platformda tek tıkla indirme</text>
+
+  <!-- Step 1 -->
+  <rect x="44" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="80" cy="146" r="18" fill="url(#accent)"/>
+  <text x="80" y="152" text-anchor="middle" fill="#052016" font-family="-apple-system, sans-serif" font-size="15" font-weight="800">1</text>
+  <text x="110" y="152" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="17" font-weight="700">Eklentiler Sayfasını Aç</text>
+  <text x="64" y="184" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">Tarayıcınızın adres çubuğuna</text>
+  <text x="64" y="203" fill="#10b981" font-family="-apple-system, sans-serif" font-size="13" font-weight="700">chrome://extensions</text>
+  <text x="64" y="222" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">yazın (Edge: edge://extensions).</text>
+
+  <rect x="64" y="254" width="310" height="218" rx="12" fill="#0f1417" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="82" y="294" width="274" height="36" rx="18" fill="#1b2429" stroke="#10b981" stroke-width="1.5"/>
+  <text x="104" y="317" fill="#f8fafc" font-family="monospace" font-size="13">chrome://extensions</text>
+  <text x="86" y="366" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11.5">• Chrome / Brave: chrome://extensions</text>
+  <text x="86" y="390" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11.5">• Opera: opera://extensions</text>
+  <text x="86" y="414" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11.5">• Edge: edge://extensions</text>
+
+  <!-- Step 2 -->
+  <rect x="425" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="461" cy="146" r="18" fill="url(#accent)"/>
+  <text x="461" y="152" text-anchor="middle" fill="#052016" font-family="-apple-system, sans-serif" font-size="15" font-weight="800">2</text>
+  <text x="491" y="152" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="17" font-weight="700">Geliştirici Modunu Aç</text>
+  <text x="445" y="184" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">Sayfanın sağ üst köşesindeki</text>
+  <text x="445" y="203" fill="#10b981" font-family="-apple-system, sans-serif" font-size="13" font-weight="700">"Geliştirici modu" (Developer mode)</text>
+  <text x="445" y="222" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">anahtarını AÇIK konuma getirin.</text>
+
+  <rect x="445" y="254" width="310" height="218" rx="12" fill="#0f1417" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="470" y="324" width="260" height="62" rx="12" fill="#1b2429" stroke="rgba(16,185,129,0.5)"/>
+  <text x="490" y="360" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="14" font-weight="600">Geliştirici modu</text>
+  <rect x="656" y="340" width="54" height="30" rx="15" fill="#10b981"/>
+  <circle cx="695" cy="355" r="11" fill="#ffffff"/>
+
+  <!-- Step 3 -->
+  <rect x="806" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="842" cy="146" r="18" fill="url(#accent)"/>
+  <text x="842" y="152" text-anchor="middle" fill="#052016" font-family="-apple-system, sans-serif" font-size="15" font-weight="800">3</text>
+  <text x="872" y="152" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="17" font-weight="700">Eklenti Klasörünü Seç</text>
+  <text x="826" y="184" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">"Paketlenmemiş öğe yükle"ye tıklayın.</text>
+  <text x="826" y="203" fill="#10b981" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">OER uygulamasının hazırladığı klasörü</text>
+  <text x="826" y="222" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">(Browser Plugins / Extension) seçin.</text>
+
+  <rect x="826" y="254" width="310" height="218" rx="12" fill="#0f1417" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="854" y="280" width="214" height="36" rx="8" fill="#10b981"/>
+  <text x="961" y="303" text-anchor="middle" fill="#052016" font-family="-apple-system, sans-serif" font-size="12.5" font-weight="700">↑ Paketlenmemiş öğe yükle</text>
+  <rect x="854" y="332" width="254" height="54" rx="10" fill="#1b2429" stroke="rgba(255,255,255,0.1)"/>
+  <text x="870" y="355" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="12" font-weight="600">📁 OER Download Manager</text>
+  <text x="870" y="374" fill="#10b981" font-family="-apple-system, sans-serif" font-size="11">Browser Plugins / Google Chrome</text>
+  <rect x="854" y="400" width="254" height="50" rx="10" fill="#152620" stroke="rgba(16,185,129,0.4)"/>
+  <text x="870" y="422" fill="#34d399" font-family="-apple-system, sans-serif" font-size="12" font-weight="700">✓ YouTube &amp; 11 Platform Barı Aktif</text>
+  <text x="870" y="439" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="10.5">Video • MP3 • Anında .SRT • Instagram</text>
+</svg>

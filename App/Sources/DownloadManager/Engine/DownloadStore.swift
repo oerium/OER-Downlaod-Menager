@@ -816,7 +816,7 @@ final class DownloadStore: ObservableObject {
                     self?.update(id) {
                         $0.log = String(($0.log + line + "\n").suffix(6000))
                         if let st = VideoDownloader.stage(for: line) { $0.stage = st }
-                        if line.hasPrefix("MCFMT|"), let n = Double(line.split(separator: "|", omittingEmptySubsequences: false).dropFirst(5).first ?? ""), n > 0 {
+                        if line.hasPrefix("OERFMT|"), let n = Double(line.split(separator: "|", omittingEmptySubsequences: false).dropFirst(5).first ?? ""), n > 0 {
                             var ph = self?.videoPhase[id] ?? (0, 0, -1)
                             ph.approxTotal = Int64(n)
                             self?.videoPhase[id] = ph

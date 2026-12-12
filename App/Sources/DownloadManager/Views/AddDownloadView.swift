@@ -151,15 +151,15 @@ struct AddDownloadView: View {
 
                         if ytAction == "video" || ytAction == "mp3" || ytAction == "wav" || ytAction == "m4a" {
                             HStack(spacing: 8) {
-                                Text("Kırp (Trim):").font(.caption)
-                                TextField("00:00:00", text: $trimStart)
+                                Text(settings.L("Aralık Seç (Trim):", "Time Range (Trim):")).font(.caption.bold())
+                                TextField("01:15", text: $trimStart)
                                     .textFieldStyle(.roundedBorder)
-                                    .frame(width: 90)
+                                    .frame(width: 82)
                                 Text("–")
-                                TextField("00:01:30", text: $trimEnd)
+                                TextField("02:45", text: $trimEnd)
                                     .textFieldStyle(.roundedBorder)
-                                    .frame(width: 90)
-                                Text("(boş = tam video)").font(.caption).foregroundStyle(.secondary)
+                                    .frame(width: 82)
+                                Text(settings.L("DD:SN veya boş = tamamı", "MM:SS or empty = full")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
 

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1113"/>
+      <stop offset="100%" stop-color="#13191d"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="540" rx="20" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="4" fill="url(#accent)"/>
+
+  <!-- Header -->
+  <rect x="44" y="34" width="44" height="44" rx="12" fill="url(#accent)"/>
+  <path d="M66 45v18m-7-6l7 7 7-7" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="104" y="54" fill="#f1f5f9" font-family="Segoe UI, -apple-system, sans-serif" font-size="24" font-weight="700">OER Download Manager — Windows Kurulum Rehberi</text>
+  <text x="104" y="76" fill="#94a3b8" font-family="Segoe UI, -apple-system, sans-serif" font-size="14">Setup.exe veya kurulumsuz Portable.exe • Otomatik GitHub güncellemeleri dahil</text>
+
+  <!-- Step 1 -->
+  <rect x="44" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="80" cy="146" r="18" fill="url(#accent)"/>
+  <text x="80" y="152" text-anchor="middle" fill="#052016" font-family="Segoe UI, sans-serif" font-size="15" font-weight="800">1</text>
+  <text x="110" y="152" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="17" font-weight="700">Setup.exe Çalıştır</text>
+  <text x="64" y="184" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">GitHub Releases sayfasından</text>
+  <text x="64" y="203" fill="#10b981" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">OER-Download-Manager-Setup.exe</text>
+  <text x="64" y="222" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">dosyasını indirip çift tıklayın.</text>
+
+  <rect x="64" y="254" width="310" height="218" rx="12" fill="#0f1417" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="86" y="308" width="266" height="84" rx="12" fill="#182227" stroke="#10b981" stroke-width="1.5"/>
+  <rect x="104" y="326" width="48" height="48" rx="12" fill="url(#accent)"/>
+  <path d="M128 338v18m-7-6l7 7 7-7" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="166" y="346" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">OER-Setup-1.0.0.exe</text>
+  <text x="166" y="366" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">Windows Kurulum Paketi (x64)</text>
+
+  <!-- Step 2 -->
+  <rect x="425" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="461" cy="146" r="18" fill="url(#accent)"/>
+  <text x="461" y="152" text-anchor="middle" fill="#052016" font-family="Segoe UI, sans-serif" font-size="15" font-weight="800">2</text>
+  <text x="491" y="152" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="17" font-weight="700">SmartScreen Onayı</text>
+  <text x="445" y="184" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">İlk açılışta mavi Windows ekranı</text>
+  <text x="445" y="203" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">çıkarsa önce "Ek bilgi" linkine,</text>
+  <text x="445" y="222" fill="#10b981" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">sonra "Yine de çalıştır"a tıklayın.</text>
+
+  <rect x="445" y="254" width="310" height="218" rx="12" fill="#0b4f9c" stroke="rgba(255,255,255,0.18)"/>
+  <text x="466" y="294" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">Windows bilgisayarınızı korudu</text>
+  <text x="466" y="320" fill="#dbeafe" font-family="Segoe UI, sans-serif" font-size="11.5">Microsoft Defender SmartScreen</text>
+  <text x="466" y="336" fill="#dbeafe" font-family="Segoe UI, sans-serif" font-size="11.5">tanınmayan bir uygulamanın başlamasını</text>
+  <text x="466" y="352" fill="#dbeafe" font-family="Segoe UI, sans-serif" font-size="11.5">engelledi.</text>
+  <text x="466" y="382" fill="#34d399" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" text-decoration="underline">① Ek bilgi</text>
+  <rect x="526" y="416" width="128" height="32" rx="6" fill="#10b981"/>
+  <text x="590" y="436" text-anchor="middle" fill="#052016" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">② Yine de çalıştır</text>
+  <rect x="664" y="416" width="74" height="32" rx="6" fill="rgba(255,255,255,0.15)"/>
+  <text x="701" y="436" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="11">Çalıştırma</text>
+
+  <!-- Step 3 -->
+  <rect x="806" y="108" width="350" height="392" rx="16" fill="#161d21" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="842" cy="146" r="18" fill="url(#accent)"/>
+  <text x="842" y="152" text-anchor="middle" fill="#052016" font-family="Segoe UI, sans-serif" font-size="15" font-weight="800">3</text>
+  <text x="872" y="152" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="17" font-weight="700">Sistem Tepsisinde Hazır</text>
+  <text x="826" y="184" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">Uygulama sağ altta çalışır. Video için</text>
+  <text x="826" y="203" fill="#10b981" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Ayarlar → "yt-dlp İndir / Güncelle"</text>
+  <text x="826" y="222" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="13">butonuna bir kez tıklamanız yeterli.</text>
+
+  <rect x="826" y="254" width="310" height="218" rx="12" fill="#0f1417" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="856" y="302" width="250" height="84" rx="12" fill="#1b2329" stroke="rgba(16,185,129,0.45)"/>
+  <text x="874" y="330" fill="#10b981" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">✓ OER Download Manager</text>
+  <text x="874" y="352" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="11.5">Tarayıcı Köprüsü Aktif (48219)</text>
+  <text x="874" y="370" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">Otomatik güncelleme açık</text>
+  <rect x="826" y="432" width="310" height="40" rx="10" fill="#1e262b"/>
+  <circle cx="1018" cy="452" r="11" fill="#10b981"/>
+  <path d="M1018 447v9m-3.5-3l3.5 3.5 3.5-3.5" stroke="#052016" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="1044" y="456" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">TR  12:00</text>
+</svg>

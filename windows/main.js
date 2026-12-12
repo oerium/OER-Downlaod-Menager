@@ -38,6 +38,7 @@ const defaultSettings = {
   lang: 'tr',
   downloadDir: path.join(app.getPath('downloads'), 'OER Download Manager'),
   segmentCount: 12,
+  speedLimitKBps: 0,
   githubUpdateRepo: DEFAULT_REPO,
   checkForUpdates: true
 };
@@ -282,11 +283,24 @@ async function startSegmentedHttpDownload(item) {
                 throw new Error(`HTTP ${res.statusCode}`);
               }
               let offset = start;
+              let winStart = Date.now();
+              let winBytes = 0;
               for await (const chunk of res) {
                 if (ctrl.signal.aborted) throw new Error('Aborted');
                 fs.writeSync(fd, chunk, 0, chunk.length, offset);
                 offset += chunk.length;
                 item.received += chunk.length;
+                const limitKB = Number(settings.speedLimitKBps) || 0;
+                if (limitKB > 0) {
+                  const perSegBps = (limitKB * 1024) / Math.max(1, segCount);
+                  winBytes += chunk.length;
+                  const elapsed = (Date.now() - winStart) / 1000;
+                  const expected = winBytes / perSegBps;
+                  if (expected > elapsed) {
+                    await new Promise((r) => setTimeout(r, Math.min(800, Math.round((expected - elapsed) * 1000))));
+                  }
+                  if (elapsed >= 1) { winStart = Date.now(); winBytes = 0; }
+                }
               }
             })());
           }
@@ -374,10 +388,14 @@ async function startVideoOrSocialDownload(item) {
   ];
 
   if (cookieFile) args.push('--cookies', cookieFile);
+  if (Number(settings.speedLimitKBps) > 0) {
+    args.push('--limit-rate', `${Number(settings.speedLimitKBps)}K`);
+  }
 
   const opts = item.options || {};
-  if (opts.mode === 'audio' || opts.audioOnly) {
-    args.push('-x', '--audio-format', 'mp3');
+  if (opts.mode === 'audio' || opts.mode === 'mp3' || opts.mode === 'wav' || opts.mode === 'm4a' || opts.audioOnly) {
+    const fmt = ['mp3', 'wav', 'm4a'].includes(opts.mode) ? opts.mode : 'mp3';
+    args.push('-f', 'ba/b', '-x', '--audio-format', fmt, '--audio-quality', '0');
   } else if (opts.mode === 'subtitles' || opts.subtitlesOnly) {
     args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'tr,en', '--sub-format', 'srt/vtt/best', '--sleep-subtitles', '2', '--ignore-errors');
   } else {
@@ -388,6 +406,12 @@ async function startVideoOrSocialDownload(item) {
       args.push('-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best');
     }
     args.push('--merge-output-format', 'mp4');
+  }
+
+  const tStart = String(opts.trimStart || '').trim();
+  const tEnd = String(opts.trimEnd || '').trim();
+  if (tStart || tEnd) {
+    args.push('--download-sections', `*${tStart || '00:00:00'}-${tEnd || 'inf'}`, '--force-keyframes-at-cuts');
   }
   args.push(item.url);
 
@@ -451,7 +475,7 @@ function addDownload(req) {
   if (!rawUrl) return { ok: false, error: 'URL missing' };
 
   const mode = req.options?.mode || req.kind || 'auto';
-  const isVideo = mode === 'video' || mode === 'audio' || mode === 'subtitles' || (mode === 'auto' && isSocialURL(rawUrl));
+  const isVideo = ['video', 'audio', 'mp3', 'wav', 'm4a', 'subtitles'].includes(mode) || (mode === 'auto' && isSocialURL(rawUrl));
 
   let fallbackName = req.filename || '';
   if (!fallbackName) {

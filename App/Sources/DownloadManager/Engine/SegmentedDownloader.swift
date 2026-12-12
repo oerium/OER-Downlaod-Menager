@@ -74,6 +74,8 @@ final class SegmentedDownloader: NSObject, URLSessionDataDelegate {
     /// The Range probe was refused: the plain GET (what a browser sends) also has to report the probe result.
     private var probeFromSingle = false
     private var lastReport = Date.distantPast
+    private var rateWindowStart = Date()
+    private var rateWindowBytes: Int64 = 0
 
     init(configuration: Configuration) {
         config = configuration
@@ -519,7 +521,27 @@ final class SegmentedDownloader: NSObject, URLSessionDataDelegate {
             fail(error)
             return
         }
+        applySpeedLimit(bytes: Int64(data.count))
         reportProgress()
+    }
+
+    private func applySpeedLimit(bytes: Int64) {
+        let limitKB = AppSettings.shared.speedLimitKBps
+        guard limitKB > 0 else { return }
+        let limitBytes = Double(limitKB) * 1024.0
+        let now = Date()
+        let elapsed = now.timeIntervalSince(rateWindowStart)
+        if elapsed >= 1.0 {
+            rateWindowStart = now
+            rateWindowBytes = bytes
+            return
+        }
+        rateWindowBytes += bytes
+        let expected = Double(rateWindowBytes) / limitBytes
+        if expected > elapsed {
+            let delay = min(0.8, expected - elapsed)
+            if delay > 0.01 { Thread.sleep(forTimeInterval: delay) }
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
