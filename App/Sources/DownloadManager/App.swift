@@ -53,12 +53,34 @@ struct DownloadManagerApp15: App {
 
 struct MainWindowContent: View {
     let core: AppCore
+    @ObservedObject var settings: AppSettings
+    init(core: AppCore) {
+        self.core = core
+        self.settings = core.settings
+    }
     var body: some View {
         ContentView()
             .environmentObject(core.store)
             .environmentObject(core.settings)
             .environmentObject(core.server)
-            .tint(Color(red: 0.06, green: 0.72, blue: 0.50))
+            .tint(settings.accentTheme.primary)
+            .preferredColorScheme(settings.appearanceMode.colorScheme)
+    }
+}
+
+struct SettingsWindowContent: View {
+    let core: AppCore
+    @ObservedObject var settings: AppSettings
+    init(core: AppCore) {
+        self.core = core
+        self.settings = core.settings
+    }
+    var body: some View {
+        SettingsView()
+            .environmentObject(core.settings)
+            .environmentObject(core.server)
+            .tint(settings.accentTheme.primary)
+            .preferredColorScheme(settings.appearanceMode.colorScheme)
     }
 }
 
@@ -84,10 +106,7 @@ struct SharedScenes: Scene {
 
     var body: some Scene {
         Settings {
-            SettingsView()
-                .environmentObject(core.settings)
-                .environmentObject(core.server)
-                .tint(Color(red: 0.06, green: 0.72, blue: 0.50))
+            SettingsWindowContent(core: core)
         }
 
         MenuBarExtra {

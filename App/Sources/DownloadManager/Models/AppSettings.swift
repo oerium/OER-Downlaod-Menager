@@ -1,5 +1,71 @@
 import Foundation
 import Combine
+import SwiftUI
+
+enum AppAccentTheme: String, CaseIterable, Identifiable {
+    case emerald, ocean, violet, coral, rose, amber, ruby, slate
+    var id: String { rawValue }
+
+    var primary: Color {
+        switch self {
+        case .emerald: return Color(red: 0.06, green: 0.72, blue: 0.50)
+        case .ocean:   return Color(red: 0.05, green: 0.65, blue: 0.91)
+        case .violet:  return Color(red: 0.55, green: 0.36, blue: 0.96)
+        case .coral:   return Color(red: 0.98, green: 0.45, blue: 0.09)
+        case .rose:    return Color(red: 0.93, green: 0.28, blue: 0.60)
+        case .amber:   return Color(red: 0.92, green: 0.70, blue: 0.03)
+        case .ruby:    return Color(red: 0.94, green: 0.27, blue: 0.27)
+        case .slate:   return Color(red: 0.39, green: 0.45, blue: 0.55)
+        }
+    }
+
+    var secondary: Color {
+        switch self {
+        case .emerald: return Color(red: 0.20, green: 0.85, blue: 0.62)
+        case .ocean:   return Color(red: 0.22, green: 0.74, blue: 0.97)
+        case .violet:  return Color(red: 0.65, green: 0.55, blue: 0.98)
+        case .coral:   return Color(red: 0.98, green: 0.57, blue: 0.24)
+        case .rose:    return Color(red: 0.96, green: 0.45, blue: 0.71)
+        case .amber:   return Color(red: 0.98, green: 0.80, blue: 0.08)
+        case .ruby:    return Color(red: 0.97, green: 0.44, blue: 0.44)
+        case .slate:   return Color(red: 0.58, green: 0.64, blue: 0.72)
+        }
+    }
+
+    func label(isTurkish: Bool) -> String {
+        switch self {
+        case .emerald: return isTurkish ? "Zümrüt" : "Emerald"
+        case .ocean:   return isTurkish ? "Okyanus" : "Ocean"
+        case .violet:  return isTurkish ? "Gece Moru" : "Violet"
+        case .coral:   return isTurkish ? "Mercan" : "Coral"
+        case .rose:    return isTurkish ? "Gül" : "Rose"
+        case .amber:   return isTurkish ? "Kehribar" : "Amber"
+        case .ruby:    return isTurkish ? "Yakut" : "Ruby"
+        case .slate:   return isTurkish ? "Grafit" : "Slate"
+        }
+    }
+}
+
+enum AppAppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light:  return .light
+        case .dark:   return .dark
+        }
+    }
+
+    func label(isTurkish: Bool) -> String {
+        switch self {
+        case .system: return isTurkish ? "Sistem" : "System"
+        case .light:  return isTurkish ? "Açık" : "Light"
+        case .dark:   return isTurkish ? "Koyu" : "Dark"
+        }
+    }
+}
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -46,6 +112,13 @@ final class AppSettings: ObservableObject {
             defaults.set([appLanguage], forKey: "AppleLanguages")
         }
     }
+    /// Accent color theme identifier (emerald, ocean, violet, coral, rose, amber, ruby, slate).
+    @Published var accentThemeID: String { didSet { defaults.set(accentThemeID, forKey: "accentThemeID") } }
+    /// Appearance mode identifier (system, light, dark).
+    @Published var appearanceModeID: String { didSet { defaults.set(appearanceModeID, forKey: "appearanceModeID") } }
+
+    var accentTheme: AppAccentTheme { AppAccentTheme(rawValue: accentThemeID) ?? .emerald }
+    var appearanceMode: AppAppearanceMode { AppAppearanceMode(rawValue: appearanceModeID) ?? .system }
     var isTurkish: Bool { appLanguage != "en" }
     func L(_ tr: String, _ en: String) -> String { isTurkish ? tr : en }
 
@@ -106,6 +179,8 @@ final class AppSettings: ObservableObject {
         }
         subtitleLanguages = defaults.string(forKey: "subtitleLanguages") ?? "tr,en"
         appLanguage = defaults.string(forKey: "appLanguage") ?? "tr"
+        accentThemeID = defaults.string(forKey: "accentThemeID") ?? AppAccentTheme.emerald.rawValue
+        appearanceModeID = defaults.string(forKey: "appearanceModeID") ?? AppAppearanceMode.system.rawValue
         browserOnlySites = defaults.stringArray(forKey: "browserOnlySites") ?? []
     }
 

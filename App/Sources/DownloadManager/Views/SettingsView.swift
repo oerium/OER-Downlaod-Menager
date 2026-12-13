@@ -50,6 +50,57 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section(settings.L("Görünüm ve Renk Teması", "Appearance & Color Theme")) {
+                Picker(settings.L("Görünüm Modu", "Appearance Mode"), selection: $settings.appearanceModeID) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Text(mode.label(isTurkish: settings.isTurkish)).tag(mode.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(settings.L("Vurgu Rengi", "Accent Color"))
+                        .font(.subheadline.weight(.medium))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                        ForEach(AppAccentTheme.allCases) { theme in
+                            let selected = settings.accentTheme == theme
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    settings.accentThemeID = theme.rawValue
+                                }
+                            } label: {
+                                VStack(spacing: 5) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(LinearGradient(colors: [theme.secondary, theme.primary], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                            .frame(width: 28, height: 28)
+                                            .overlay(
+                                                Circle()
+                                                    .strokeBorder(selected ? Color.primary : Color.clear, lineWidth: 2.5)
+                                                    .padding(-3)
+                                            )
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    Text(theme.label(isTurkish: settings.isTurkish))
+                                        .font(.caption2.weight(selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? .primary : .secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(selected ? theme.primary.opacity(0.12) : Color.primary.opacity(0.03))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
             Section(settings.L("Dil / Language", "Language / Dil")) {
                 Picker(settings.L("Uygulama Dili", "App Language"), selection: $settings.appLanguage) {
                     Text("Türkçe (TR)").tag("tr")

@@ -42,8 +42,8 @@ struct ContentView: View {
         return list.sorted(using: sortOrder)
     }
 
-    private let oerEmerald = Color(red: 0.06, green: 0.72, blue: 0.50)
-    private let oerMint = Color(red: 0.20, green: 0.85, blue: 0.62)
+    private var oerEmerald: Color { settings.accentTheme.primary }
+    private var oerMint: Color { settings.accentTheme.secondary }
 
     var body: some View {
         NavigationSplitView {
@@ -320,7 +320,7 @@ struct ContentView: View {
             .width(min: 80, ideal: 95)
 
             TableColumn(settings.L("Durum", "Status"), value: \.state.rawValue) { item in
-                StatusCell(item: item)
+                StatusCell(item: item, accent: oerEmerald)
             }
             .width(min: 140, ideal: 170)
 
@@ -510,6 +510,7 @@ struct ContentView: View {
 /// Status column: percentage + state text + thin progress bar.
 struct StatusCell: View {
     let item: DownloadItem
+    var accent: Color = .accentColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -544,7 +545,7 @@ struct StatusCell: View {
         switch item.state {
         case .paused: return .orange
         case .failed: return .red
-        default: return .accentColor
+        default: return accent
         }
     }
 }
