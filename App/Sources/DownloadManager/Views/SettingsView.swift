@@ -346,7 +346,7 @@ struct VideoSettings: View {
                     Button(settings.L("Temizle", "Clear")) { login.clear() }.disabled(login.cookieCount == 0)
                 }
             }
-            Section("yt-dlp & deno") {
+            Section("yt-dlp, deno & ffmpeg") {
                 HStack {
                     if let found = VideoDownloader.locateYtDlp(custom: settings.ytdlpPath) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -382,10 +382,23 @@ struct VideoSettings: View {
                     }
                     .disabled(installer.busy)
                 }
-                if let ff = VideoDownloader.locateFfmpeg() {
-                    Text("ffmpeg: \(ff)").font(.caption).foregroundStyle(.green)
-                } else {
-                    Text(settings.L("ffmpeg bulunamadı (1080p/4K birleştirme ve MP3 dönüşümü için: brew install ffmpeg)", "ffmpeg not found (for 1080p/4K merging & MP3 conversion: brew install ffmpeg)")).font(.caption).foregroundStyle(.orange)
+                HStack {
+                    if let ff = VideoDownloader.locateFfmpeg() {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(installer.ffmpegVersion ?? "ffmpeg")
+                            Text(ff).font(.caption).foregroundStyle(.green).lineLimit(1).truncationMode(.middle)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(settings.L("ffmpeg kurulu değil (4K, Video Kesme ve MP3 için gerekli)", "ffmpeg not installed (needed for 4K, Trim & MP3)")).foregroundStyle(.orange)
+                            Text(settings.L("Homebrew gerekmez — tek tıkla otomatik indirilir.", "No Homebrew needed — downloads automatically in one click.")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button(VideoDownloader.locateFfmpeg() == nil ? settings.L("ffmpeg Kur", "Install ffmpeg") : settings.L("ffmpeg Güncelle", "Update ffmpeg")) {
+                        installer.installFfmpeg { _ in installer.refreshVersion(custom: settings.ytdlpPath) }
+                    }
+                    .disabled(installer.busy)
                 }
             }
             Section(settings.L("Varsayılan video formatı", "Default format")) {

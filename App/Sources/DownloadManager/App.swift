@@ -18,6 +18,7 @@ final class AppCore {
         ClipboardWatcher.shared.start(store: store, settings: settings)
         UpdateChecker.shared.start(store: store, settings: settings)
         ToolInstaller.shared.checkLatestYtDlp()
+        ToolInstaller.shared.ensureEssentialToolsOnLaunch()
     }
 }
 

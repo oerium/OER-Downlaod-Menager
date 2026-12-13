@@ -19,6 +19,7 @@ final class ToolInstaller: ObservableObject {
     }
     static var userYtDlpPath: String { binDirectory.appendingPathComponent("yt-dlp").path }
     static var userDenoPath: String { binDirectory.appendingPathComponent("deno").path }
+    static var userFfmpegPath: String { binDirectory.appendingPathComponent("ffmpeg").path }
     static var venvDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base.appendingPathComponent("OER Download Manager/venv", isDirectory: true)
@@ -27,20 +28,36 @@ final class ToolInstaller: ObservableObject {
 
     #if arch(arm64)
     private static let denoTriple = "aarch64-apple-darwin"
+    private static let ffmpegArch = "arm64"
     #else
     private static let denoTriple = "x86_64-apple-darwin"
+    private static let ffmpegArch = "amd64"
     #endif
-    static let denoZipURL = URL(string: "https://github.com/denoland/deno/releases/latest/download/deno-\(denoTriple).zip")!
+    static let denoZipURL: URL = {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = "github.com"
+        c.path = "/denoland/deno/releases/latest/download/deno-\(denoTriple).zip"
+        return c.url!
+    }()
+    static let ffmpegZipURL: URL = {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = "ffmpeg.martin-riedl.de"
+        c.path = "/redirect/latest/macos/\(ffmpegArch)/release/ffmpeg.zip"
+        return c.url!
+    }()
     /// Approximate download size, shown in the install prompt.
     static let denoDownloadSize = "~40 MB"
 
-    /// `yt-dlp --version` for the given executable (cached per path).
+    /// `tool --version` (or `-version` for ffmpeg) for the given executable (cached per path).
     private var versionCache: [String: String] = [:]
-    func version(of path: String) -> String? {
-        if let v = versionCache[path] { return v }
+    func version(of path: String, flag: String = "--version") -> String? {
+        let cacheKey = "\(path)|\(flag)"
+        if let v = versionCache[cacheKey] { return v }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = ["--version"]
+        p.arguments = [flag]
         p.environment = VideoDownloader.environment()
         let out = Pipe()
         p.standardOutput = out
@@ -48,21 +65,68 @@ final class ToolInstaller: ObservableObject {
         guard (try? p.run()) != nil else { return nil }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        // deno prints three lines (deno, v8, typescript); keep the first.
-        let v = String(data: data, encoding: .utf8)?.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) }
-        if let v, !v.isEmpty { versionCache[path] = v }
+        guard p.terminationStatus == 0 else { return nil }
+        var v = String(data: data, encoding: .utf8)?.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) }
+        if flag == "-version", let line = v {
+            let parts = line.split(separator: " ")
+            if parts.count >= 3, parts[0].lowercased() == "ffmpeg" {
+                v = "ffmpeg \(parts[2])"
+            }
+        }
+        if let v, !v.isEmpty { versionCache[cacheKey] = v }
         return v
     }
 
     @Published var denoVersion: String?
+    @Published var ffmpegVersion: String?
     @Published var galleryDLVersion: String?
 
     func refreshVersion(custom: String) {
         DispatchQueue.global().async { [weak self] in
             let v = VideoDownloader.locateYtDlp(custom: custom).flatMap { self?.version(of: $0) }
             let d = VideoDownloader.locateDeno().flatMap { self?.version(of: $0) }
+            let f = VideoDownloader.locateFfmpeg().flatMap { self?.version(of: $0, flag: "-version") }
             let g = InstagramDownloader.locateGalleryDL().flatMap { self?.version(of: $0) }
-            DispatchQueue.main.async { self?.installedVersion = v; self?.denoVersion = d; self?.galleryDLVersion = g }
+            DispatchQueue.main.async {
+                self?.installedVersion = v
+                self?.denoVersion = d
+                self?.ffmpegVersion = f
+                self?.galleryDLVersion = g
+            }
+        }
+    }
+
+    /// Ensures yt-dlp, deno, and ffmpeg are installed automatically in Application Support on launch,
+    /// so users never need Homebrew or manual Terminal commands.
+    private var autoBootstrapStarted = false
+    func ensureEssentialToolsOnLaunch() {
+        guard !autoBootstrapStarted else { return }
+        autoBootstrapStarted = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.runNextMissingTool()
+        }
+    }
+
+    private func runNextMissingTool() {
+        guard !busy else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in self?.runNextMissingTool() }
+            return
+        }
+        let custom = AppSettings.shared.ytdlpPath
+        if VideoDownloader.locateYtDlp(custom: custom) == nil {
+            installOrUpdateYtDlp { [weak self] _ in
+                self?.refreshVersion(custom: custom)
+                self?.runNextMissingTool()
+            }
+        } else if VideoDownloader.locateDeno() == nil {
+            installDeno { [weak self] _ in
+                self?.refreshVersion(custom: custom)
+                self?.runNextMissingTool()
+            }
+        } else if VideoDownloader.locateFfmpeg() == nil {
+            installFfmpeg { [weak self] _ in
+                self?.refreshVersion(custom: custom)
+            }
         }
     }
 
@@ -321,6 +385,100 @@ final class ToolInstaller: ObservableObject {
         }
         completion(r)
         processYtDlpWaiters()   // a video download may have waited for the deno install to free `busy`
+    }
+
+    // MARK: - ffmpeg (1080p/4K merging, video trimming & quick conversion — no Homebrew needed)
+
+    func installFfmpeg(completion: @escaping (Result<String, Error>) -> Void) {
+        guard !busy else {
+            completion(.failure(DownloadFailure(message: String(localized: "Another tool install is in progress."))))
+            return
+        }
+        busy = true
+        progress = 0
+        message = String(localized: "ffmpeg indiriliyor…")
+        try? FileManager.default.createDirectory(at: Self.binDirectory, withIntermediateDirectories: true)
+        let zip = Self.binDirectory.appendingPathComponent(".ffmpeg.zip")
+        let dl = SegmentedDownloader(configuration: .init(
+            url: Self.ffmpegZipURL,
+            headers: ["User-Agent": DownloadStore.defaultUserAgent],
+            partURL: zip,
+            segmentCount: 4))
+        var total: Int64 = -1
+        dl.onProbe = { p in total = p.totalBytes }
+        dl.onProgress = { [weak self] received, _ in
+            DispatchQueue.main.async { if total > 0 { self?.progress = Double(received) / Double(total) } }
+        }
+        dl.onFinish = { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .failure(let e):
+                    try? FileManager.default.removeItem(at: zip)
+                    self.finishFfmpeg(.failure(e), completion)
+                case .success:
+                    self.message = String(localized: "ffmpeg doğrulanıyor…")
+                    DispatchQueue.global().async {
+                        let r = self.installDownloadedFfmpeg(zip: zip)
+                        DispatchQueue.main.async { self.finishFfmpeg(r, completion) }
+                    }
+                }
+            }
+        }
+        dl.start()
+    }
+
+    private func installDownloadedFfmpeg(zip: URL) -> Result<String, Error> {
+        let fm = FileManager.default
+        let staging = Self.binDirectory.appendingPathComponent(".ffmpeg-unpack", isDirectory: true)
+        let dest = URL(fileURLWithPath: Self.userFfmpegPath)
+        defer {
+            try? fm.removeItem(at: zip)
+            try? fm.removeItem(at: staging)
+        }
+        do {
+            try? fm.removeItem(at: staging)
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", zip.path, staging.path]
+            unzip.standardError = FileHandle.nullDevice
+            try unzip.run(); unzip.waitUntilExit()
+            let bin = staging.appendingPathComponent("ffmpeg")
+            guard unzip.terminationStatus == 0, fm.fileExists(atPath: bin.path) else {
+                throw DownloadFailure(message: String(localized: "ffmpeg arşivi açılamadı."))
+            }
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.path)
+            let x = Process()
+            x.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+            x.arguments = ["-d", "com.apple.quarantine", bin.path]
+            x.standardError = FileHandle.nullDevice
+            try? x.run(); x.waitUntilExit()
+            versionCache["\(bin.path)|-version"] = nil
+            guard let v = version(of: bin.path, flag: "-version"), !v.isEmpty else {
+                throw DownloadFailure(message: String(localized: "İndirilen ffmpeg çalıştırılamadı."))
+            }
+            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+            try fm.moveItem(at: bin, to: dest)
+            versionCache["\(dest.path)|-version"] = v
+            return .success(v)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func finishFfmpeg(_ r: Result<String, Error>, _ completion: (Result<String, Error>) -> Void) {
+        busy = false
+        progress = 0
+        switch r {
+        case .success(let v):
+            ffmpegVersion = v
+            message = String(localized: "\(v) kuruldu.")
+        case .failure(let e):
+            message = String(localized: "ffmpeg kurulumu başarısız: \(e.localizedDescription)")
+        }
+        completion(r)
+        processYtDlpWaiters()
     }
 
     // MARK: - gallery-dl (Instagram fotoğraf / albüm / hikaye / profil indirici)

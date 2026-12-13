@@ -27,6 +27,7 @@ enum VideoDownloader {
 
     static func locateFfmpeg() -> String? {
         let candidates = [
+            ToolInstaller.userFfmpegPath,
             helpersDirectory.appendingPathComponent("ffmpeg").path,
             "/opt/homebrew/bin/ffmpeg",
             "/usr/local/bin/ffmpeg",
@@ -65,7 +66,7 @@ enum VideoDownloader {
 
     static func environment() -> [String: String] {
         var env = ProcessInfo.processInfo.environment
-        let extra = [helpersDirectory.path, "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
+        let extra = [ToolInstaller.binDirectory.path, helpersDirectory.path, "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
         env["PATH"] = (extra + [env["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
         env["PYTHONIOENCODING"] = "utf-8"
         return env
