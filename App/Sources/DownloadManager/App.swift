@@ -54,6 +54,7 @@ struct DownloadManagerApp15: App {
 struct MainWindowContent: View {
     let core: AppCore
     @ObservedObject var settings: AppSettings
+    @Environment(\.openWindow) private var openWindow
     init(core: AppCore) {
         self.core = core
         self.settings = core.settings
@@ -65,6 +66,9 @@ struct MainWindowContent: View {
             .environmentObject(core.server)
             .tint(settings.accentTheme.primary)
             .preferredColorScheme(settings.appearanceMode.colorScheme)
+            .onAppear {
+                AppPresence.shared.openMainWindowHandler = { openWindow(id: "main") }
+            }
     }
 }
 
@@ -146,8 +150,15 @@ struct MenuBarContent: View {
     @EnvironmentObject var store: DownloadStore
     @EnvironmentObject var server: ServerController
     @EnvironmentObject var settings: AppSettings
+    @Environment(\.openWindow) private var openWindow
 
     private var tr: Bool { settings.isTurkish }
+
+    private func openMain() {
+        AppPresence.shared.openMainWindowHandler = { openWindow(id: "main") }
+        openWindow(id: "main")
+        AppPresence.shared.bringMainWindowToFront()
+    }
 
     var body: some View {
         if store.activeCount > 0 {
@@ -164,11 +175,11 @@ struct MenuBarContent: View {
         }
         Divider()
         Button(tr ? "Pencereyi Göster" : "Show Window") {
-            AppPresence.shared.showMainWindow()
+            openMain()
         }
         Button(tr ? "Yeni İndirme…" : "New Download…") {
-            AppPresence.shared.showMainWindow()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            openMain()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 NotificationCenter.default.post(name: .showAddSheet, object: nil)
             }
         }
@@ -177,14 +188,33 @@ struct MenuBarContent: View {
         Button(tr ? "Tümünü Devam Ettir" : "Resume All") { store.resumeAll() }
         Divider()
         if #available(macOS 14.0, *) {
-            SettingsLink { Text(tr ? "Ayarlar…" : "Settings…") }
+            MenuBarSettingsButton(title: tr ? "Ayarlar…" : "Settings…")
+        } else {
+            Button(tr ? "Ayarlar…" : "Settings…") {
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                AppPresence.shared.bringSettingsWindowToFront()
+            }
         }
         Button(tr ? "Güncellemeleri Kontrol Et…" : "Check for Updates…") {
+            NSApp.activate(ignoringOtherApps: true)
             UpdateChecker.shared.check(interactive: true)
         }
         Divider()
         Button(tr ? "OER Download Manager'dan Çık" : "Quit OER Download Manager") {
             NSApp.terminate(nil)
+        }
+    }
+}
+
+@available(macOS 14.0, *)
+private struct MenuBarSettingsButton: View {
+    let title: String
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button(title) {
+            openSettings()
+            AppPresence.shared.bringSettingsWindowToFront()
         }
     }
 }

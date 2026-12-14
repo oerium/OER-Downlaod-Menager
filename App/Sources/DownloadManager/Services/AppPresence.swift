@@ -6,32 +6,25 @@ extension Notification.Name {
     static let showMainWindow = Notification.Name("MCShowMainWindow")
 }
 
-/// Keeps the app living in the menu bar: the Dock icon is shown only while a regular window is
-/// open, the main window stays closed at launch, and quitting happens from the menu bar icon.
-/// The app is declared `LSUIElement` so a login launch never bounces the Dock or steals focus.
+/// Keeps the app living cleanly in the top menu bar (no Dock icon when `hideDockIcon` is enabled),
+/// while still reliably opening and focusing windows on demand.
 final class AppPresence {
     static let shared = AppPresence()
     private let settings = AppSettings.shared
     private var observers: [NSObjectProtocol] = []
+
+    /// Direct SwiftUI `openWindow(id: "main")` bridge registered by the active SwiftUI scene.
+    var openMainWindowHandler: (() -> Void)?
 
     /// Whether this launch should leave the main window closed (first launch always shows it for onboarding).
     var startsHidden: Bool { settings.startInMenuBar && settings.onboardingDone }
 
     /// Called from `applicationWillFinishLaunching`, before any window exists.
     func prepareLaunch() {
-        if !(settings.hideDockIcon && startsHidden) {
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate(ignoringOtherApps: true)
+        applyDockPreference()
+        if !startsHidden {
+            DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
         }
-        let nc = NotificationCenter.default
-        observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] n in
-            guard let self, let w = n.object as? NSWindow, Self.isRegularWindow(w) else { return }
-            self.showInDock()
-        })
-        observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] n in
-            guard let self, let closing = n.object as? NSWindow, Self.isRegularWindow(closing) else { return }
-            DispatchQueue.main.async { self.hideFromDockIfNoWindows(excluding: closing) }
-        })
     }
 
     /// Called from `applicationDidFinishLaunching`; fallback for systems without `defaultLaunchBehavior` (macOS < 15).
@@ -39,39 +32,84 @@ final class AppPresence {
         if startsHidden, #unavailable(macOS 15.0) {
             for w in NSApp.windows where Self.isMainWindow(w) { w.close() }
         }
-        hideFromDockIfNoWindows()
+        applyDockPreference()
     }
 
-    /// Opens the main window (via the SwiftUI scene) and brings the app forward with its Dock icon.
+    /// Opens the main window and brings it to the front (works reliably in `.accessory` menu-bar-only mode).
     func showMainWindow() {
-        showInDock()
-        // The always-alive menu bar label owns a SwiftUI `openWindow`; it opens or fronts the scene window.
+        if !settings.hideDockIcon {
+            showInDock()
+        }
+        if let existing = NSApp.windows.first(where: { Self.isMainWindow($0) }) {
+            if existing.isMiniaturized { existing.deminiaturize(nil) }
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        openMainWindowHandler?()
         NotificationCenter.default.post(name: .showMainWindow, object: nil)
+        bringMainWindowToFront()
+    }
+
+    /// Ensures the main window comes straight to the foreground after SwiftUI `openWindow(id: "main")`.
+    func bringMainWindowToFront() {
         NSApp.activate(ignoringOtherApps: true)
-    }
-
-    func showInDock() {
-        guard NSApp.activationPolicy() != .regular else { return }
-        NSApp.setActivationPolicy(.regular)
-        // After switching from accessory to regular the menu bar only appears once the app is (re)activated.
-        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
-    }
-
-    func hideFromDockIfNoWindows(excluding: NSWindow? = nil) {
-        guard settings.hideDockIcon else { return }
-        let open = NSApp.windows.contains { $0 !== excluding && $0.isVisible && Self.isRegularWindow($0) }
-        if !open, NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            NSApp.activate(ignoringOtherApps: true)
+            if let win = NSApp.windows.first(where: { Self.isMainWindow($0) }) {
+                if win.isMiniaturized { win.deminiaturize(nil) }
+                win.makeKeyAndOrderFront(nil)
+                win.orderFrontRegardless()
+            }
         }
     }
 
-    /// Re-evaluate after the user toggles "hide Dock icon" in Settings.
+    /// Brings the Settings window to the foreground after `openSettings()`.
+    func bringSettingsWindowToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            NSApp.activate(ignoringOtherApps: true)
+            if let win = NSApp.windows.first(where: { Self.isSettingsWindow($0) }) {
+                if win.isMiniaturized { win.deminiaturize(nil) }
+                win.makeKeyAndOrderFront(nil)
+                win.orderFrontRegardless()
+            }
+        }
+    }
+
+    func showInDock() {
+        guard !settings.hideDockIcon else { return }
+        guard NSApp.activationPolicy() != .regular else { return }
+        NSApp.setActivationPolicy(.regular)
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    /// Re-evaluate after launch or when the user toggles "hide Dock icon" in Settings.
     func applyDockPreference() {
-        if settings.hideDockIcon { hideFromDockIfNoWindows() } else { showInDock() }
+        if settings.hideDockIcon {
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
+            }
+        } else {
+            if NSApp.activationPolicy() != .regular {
+                NSApp.setActivationPolicy(.regular)
+                DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+            }
+        }
     }
 
     static func isMainWindow(_ w: NSWindow) -> Bool {
-        w.identifier?.rawValue.contains("main") == true
+        if w.identifier?.rawValue.contains("main") == true { return true }
+        if w.title == "OER Download Manager" && isRegularWindow(w) { return true }
+        return false
+    }
+
+    static func isSettingsWindow(_ w: NSWindow) -> Bool {
+        let id = w.identifier?.rawValue.lowercased() ?? ""
+        if id.contains("settings") || id.contains("preferences") { return true }
+        let t = w.title.lowercased()
+        return (t.contains("settings") || t.contains("ayarlar") || t.contains("preferences")) && isRegularWindow(w)
     }
 
     /// Titled, user-facing windows: the main window, Settings, wizard, download detail windows.

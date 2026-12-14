@@ -161,7 +161,7 @@ struct GeneralSettings: View {
                     .onChange(of: launchAtLogin) { on in toggleLogin(on) }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
                 Toggle(settings.L("Ana pencereyi açmadan menü çubuğunda başlat", "Start in the menu bar without opening the main window"), isOn: $settings.startInMenuBar)
-                Toggle(settings.L("Ana pencere kapalıyken Dock simgesini gizle", "Hide the Dock icon while the main window is closed"), isOn: $settings.hideDockIcon)
+                Toggle(settings.L("Dock simgesini gizle (yalnızca üst menü çubuğunda çalış)", "Hide Dock icon (run in menu bar only)"), isOn: $settings.hideDockIcon)
                     .onChange(of: settings.hideDockIcon) { _ in AppPresence.shared.applyDockPreference() }
                 Text(settings.L("Tarayıcı eklentilerinin her an indirme gönderebilmesi için uygulama menü çubuğunda çalışır. Pencereyi kapatmak uygulamayı kapatmaz; çıkmak için menü çubuğu simgesini kullanın.", "The app keeps running in the menu bar so browser extensions can hand over downloads at any time. Closing the window does not quit; use Quit from the menu bar icon."))
                     .font(.caption).foregroundStyle(.secondary)
