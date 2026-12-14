@@ -40,7 +40,8 @@ const defaultSettings = {
   segmentCount: 12,
   speedLimitKBps: 0,
   githubUpdateRepo: DEFAULT_REPO,
-  checkForUpdates: true
+  checkForUpdates: true,
+  showCompletePopup: true
 };
 
 let settings = { ...defaultSettings };
@@ -322,6 +323,8 @@ async function startSegmentedHttpDownload(item) {
       );
       if (item.isAppUpdate && item.filePath && fs.existsSync(item.filePath)) {
         promptInstallUpdate(item.filePath);
+      } else {
+        showCompletionPopup(item);
       }
     } catch (err) {
       clearInterval(speedTimer);
@@ -462,6 +465,7 @@ async function startVideoOrSocialDownload(item) {
       item.received = item.total;
       if (!item.filePath) item.filePath = outDir;
       notifyUser(settings.lang === 'tr' ? 'İndirme Tamamlandı' : 'Download Complete', item.name);
+      showCompletionPopup(item);
     } else if (item.state !== 'paused' && item.state !== 'cancelled') {
       item.state = 'failed';
       item.error = (stderrBuf.trim().split(/\r?\n/).slice(-2).join(' ') || `yt-dlp exit ${code}`).slice(0, 260);
@@ -556,6 +560,36 @@ function notifyUser(title, body) {
       new Notification({ title, body }).show();
     }
   } catch {}
+}
+
+function showCompletionPopup(item) {
+  if (settings.showCompletePopup === false) return;
+  const tr = settings.lang === 'tr';
+  const filePath = item.filePath || settings.downloadDir;
+  const folder = fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()
+    ? filePath
+    : path.dirname(filePath);
+  const parentWin = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined;
+  dialog.showMessageBox(parentWin, {
+    type: 'info',
+    title: tr ? 'İndirme Tamamlandı' : 'Download Complete',
+    message: item.name || (tr ? 'İndirme tamamlandı' : 'Download complete'),
+    detail: (tr ? 'Kayıt yeri: ' : 'Saved to: ') + folder,
+    buttons: [
+      tr ? 'Dosyayı Aç' : 'Open File',
+      tr ? 'Klasörde Göster' : 'Show in Folder',
+      tr ? 'Kapat' : 'Close'
+    ],
+    defaultId: 0,
+    cancelId: 2
+  }).then(({ response }) => {
+    if (response === 0 && filePath && fs.existsSync(filePath)) {
+      shell.openPath(filePath);
+    } else if (response === 1) {
+      if (filePath && fs.existsSync(filePath)) shell.showItemInFolder(filePath);
+      else shell.openPath(folder);
+    }
+  }).catch(() => {});
 }
 
 // ---------- Localhost HTTP Bridge (port 48219, identical to macOS) ----------

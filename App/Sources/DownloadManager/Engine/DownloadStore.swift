@@ -1109,6 +1109,12 @@ final class DownloadStore: ObservableObject {
     // MARK: - Bildirim
 
     private func notifyCompleted(_ item: DownloadItem) {
+        if settings.showCompletePopup {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                CompletionPopupManager.shared.show(item: item, store: self)
+            }
+        }
         guard settings.notifyOnComplete, Bundle.main.bundleIdentifier != nil,
               Bundle.main.bundleURL.pathExtension == "app" else { return }
         let content = UNMutableNotificationContent()

@@ -81,6 +81,7 @@ final class AppSettings: ObservableObject {
     @Published var videoMaxHeight: Int { didSet { defaults.set(videoMaxHeight, forKey: "videoMaxHeight") } }   // 0 = best, -1 = audio m4a, -2 = audio mp3
     @Published var autoStart: Bool { didSet { defaults.set(autoStart, forKey: "autoStart") } }
     @Published var notifyOnComplete: Bool { didSet { defaults.set(notifyOnComplete, forKey: "notifyOnComplete") } }
+    @Published var showCompletePopup: Bool { didSet { defaults.set(showCompletePopup, forKey: "showCompletePopup") } }
     @Published var showDetailOnStart: Bool { didSet { defaults.set(showDetailOnStart, forKey: "showDetailOnStart") } }
     @Published var autoCloseDetail: Bool { didSet { defaults.set(autoCloseDetail, forKey: "autoCloseDetail") } }
     @Published var watchClipboard: Bool { didSet { defaults.set(watchClipboard, forKey: "watchClipboard") } }
@@ -156,6 +157,7 @@ final class AppSettings: ObservableObject {
         videoMaxHeight = defaults.object(forKey: "videoMaxHeight") as? Int ?? 1080
         autoStart = defaults.object(forKey: "autoStart") as? Bool ?? true
         notifyOnComplete = defaults.object(forKey: "notifyOnComplete") as? Bool ?? true
+        showCompletePopup = defaults.object(forKey: "showCompletePopup") as? Bool ?? true
         showDetailOnStart = defaults.object(forKey: "showDetailOnStart") as? Bool ?? true
         autoCloseDetail = defaults.object(forKey: "autoCloseDetail") as? Bool ?? false
         watchClipboard = defaults.object(forKey: "watchClipboard") as? Bool ?? true

@@ -148,6 +148,7 @@ struct GeneralSettings: View {
             }
             Section(settings.L("Davranış", "Behaviour")) {
                 Toggle(settings.L("Yeni indirmeleri hemen başlat", "Start new downloads immediately"), isOn: $settings.autoStart)
+                Toggle(settings.L("İndirme bitince 'Dosyayı Aç / Klasörde Göster' penceresi aç", "Show 'Open File / Show in Folder' popup when a download completes"), isOn: $settings.showCompletePopup)
                 Toggle(settings.L("İndirme tamamlandığında bildirim göster", "Show a notification when a download completes"), isOn: $settings.notifyOnComplete)
                 Toggle(settings.L("İndirme başladığında detay penceresini aç", "Open the download window when a download starts"), isOn: $settings.showDetailOnStart)
                 Toggle(settings.L("Tamamlanınca detay penceresini otomatik kapat", "Close the download window automatically when completed"), isOn: $settings.autoCloseDetail)
