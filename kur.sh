@@ -86,34 +86,42 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# 3. Swift kaynak kodlarını derle
-echo "▶ Swift çekirdek uygulaması derleniyor..."
+# 3. Swift kaynak kodlarını Universal Binary (Apple Silicon + Intel) olarak derle
+echo "▶ Swift çekirdek uygulaması (Universal arm64 + x86_64) derleniyor..."
 SWIFT_FILES=()
 while IFS= read -r -d '' f; do
   SWIFT_FILES+=("$f")
 done < <(find "$ROOT/App/Sources/DownloadManager" -name "*.swift" -print0)
 
-swiftc \
-  -swift-version 5 \
-  -O \
-  -framework AppKit \
-  -framework SwiftUI \
-  -framework Network \
-  -framework WebKit \
-  -framework Combine \
-  -framework UniformTypeIdentifiers \
-  -framework UserNotifications \
-  -framework ServiceManagement \
-  -framework SafariServices \
-  -framework Foundation \
-  "${SWIFT_FILES[@]}" \
-  -o "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+TMP_BIN="$BUILD_DIR/_bin_tmp"
+rm -rf "$TMP_BIN"
+mkdir -p "$TMP_BIN"
 
-# 4. NativeHost derle
+FRAMEWORKS=(
+  -framework AppKit
+  -framework SwiftUI
+  -framework Network
+  -framework WebKit
+  -framework Combine
+  -framework UniformTypeIdentifiers
+  -framework UserNotifications
+  -framework ServiceManagement
+  -framework SafariServices
+  -framework Foundation
+)
+
+swiftc -swift-version 5 -O -target arm64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SWIFT_FILES[@]}" -o "$TMP_BIN/app-arm64"
+swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SWIFT_FILES[@]}" -o "$TMP_BIN/app-x86_64"
+lipo -create -output "$APP_BUNDLE/Contents/MacOS/$APP_NAME" "$TMP_BIN/app-arm64" "$TMP_BIN/app-x86_64"
+
+# 4. NativeHost derle (Universal)
 if [ -f "$ROOT/NativeHost/main.swift" ]; then
-  echo "▶ NativeHost derleniyor..."
-  swiftc -swift-version 5 -O "$ROOT/NativeHost/main.swift" -o "$APP_BUNDLE/Contents/Helpers/oer-native-host"
+  echo "▶ NativeHost (Universal) derleniyor..."
+  swiftc -swift-version 5 -O -target arm64-apple-macos13.0 "$ROOT/NativeHost/main.swift" -o "$TMP_BIN/host-arm64"
+  swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 "$ROOT/NativeHost/main.swift" -o "$TMP_BIN/host-x86_64"
+  lipo -create -output "$APP_BUNDLE/Contents/Helpers/oer-native-host" "$TMP_BIN/host-arm64" "$TMP_BIN/host-x86_64"
 fi
+rm -rf "$TMP_BIN"
 
 # 5. Tarayıcı eklentisini paketle
 echo "▶ Tarayıcı eklentisi (Instagram + YouTube Studio) paketleniyor..."
@@ -160,10 +168,20 @@ OER Download Manager — Kurulum ve İlk Açılış
 4. Uygulama açıldığında üst menü çubuğunda indirme simgesi görünür.
    Güncellemeler GitHub Releases (oerium/OER-Downlaod-Menager) üzerinden ücretsiz ve otomatik kontrol edilir.
 TXT
-if hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
-  DMG_OK=1
-else
-  DMG_OK=0
+DMG_OK=0
+for attempt in 1 2 3; do
+  if hdiutil create -fs HFS+ -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
+    DMG_OK=1
+    break
+  fi
+  sleep 3
+done
+if [ "$DMG_OK" != "1" ]; then
+  if [ "${CI:-}" = "true" ]; then
+    echo "✗ CI ortamında DMG oluşturulamadı!" >&2
+    rm -rf "$DMG_STAGE"
+    exit 1
+  fi
   echo "⚠ DMG oluşturma bu sandbox ortamında engellendi; normal Terminalde veya GitHub Actions'ta otomatik oluşur."
 fi
 rm -rf "$DMG_STAGE"

@@ -16,11 +16,11 @@ permissions:
 
 jobs:
   build-macos:
-    name: macOS (.dmg + .zip)
-    runs-on: macos-15
+    name: macOS Universal (.dmg + .zip)
+    runs-on: macos-15-intel
     steps:
       - name: Kaynak kodunu al
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Sürüm numarasını belirle
         id: ver
@@ -44,7 +44,7 @@ jobs:
           ls -lh build/
 
       - name: macOS paketlerini aktar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-release
           path: |
@@ -56,12 +56,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Kaynak kodunu al
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Node.js 20 kur
-        uses: actions/setup-node@v4
+      - name: Node.js 22 kur
+        uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Sürüm numarasını belirle
         id: ver
@@ -86,7 +86,7 @@ jobs:
           ls -lh dist/
 
       - name: Windows paketlerini aktar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-release
           path: |
@@ -110,9 +110,15 @@ jobs:
           fi
 
       - name: macOS ve Windows paketlerini indir
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: release-assets
+          merge-multiple: true
+
+      - name: SHA-256 Doğrulama Dosyası Oluştur
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
 
       - name: Tek GitHub Release üzerinde macOS + Windows yayınla (Ücretsiz)
         uses: softprops/action-gh-release@v2
@@ -127,5 +133,4 @@ jobs:
 
             Her iki platform da yeni sürümleri bu sayfadan otomatik kontrol eder.
           files: |
-            release-assets/macos-release/*
-            release-assets/windows-release/*
+            release-assets/*
