@@ -17,7 +17,7 @@ permissions:
 jobs:
   build-macos:
     name: macOS Universal (.dmg + .zip)
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - name: Kaynak kodunu al
         uses: actions/checkout@v6
