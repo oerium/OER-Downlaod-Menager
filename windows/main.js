@@ -697,13 +697,14 @@ function installReadyUpdateAndQuit() {
   const installer = updateState.installerPath;
   const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
   const exePath = portableTarget || process.execPath;
+  const installDir = path.dirname(exePath);
+  const procName = path.basename(exePath, '.exe');
   const isPortable = Boolean(portableTarget);
 
   try {
-    // Use PowerShell with $env:... variables (zero cmd.exe space-quoting bugs, waits cleanly for PID exit)
     const psCmd = isPortable
-      ? '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
-      : '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; $proc = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Wait -PassThru; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
+      ? '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Start-Sleep -Milliseconds 800; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
+      : '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Get-Process -Name $env:OER_PROC_NAME -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900; $r = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList @("/S", ("/D=" + $env:OER_INSTALL_DIR)) -Wait -PassThru; if ($r.ExitCode -ne 0) { Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Verb RunAs -Wait -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
 
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
       detached: true,
@@ -712,8 +713,10 @@ function installReadyUpdateAndQuit() {
       env: {
         ...process.env,
         OER_WAIT_PID: String(process.pid),
+        OER_PROC_NAME: procName,
         OER_INSTALLER: installer,
-        OER_APP_EXE: exePath
+        OER_APP_EXE: exePath,
+        OER_INSTALL_DIR: installDir
       }
     });
     child.unref();
