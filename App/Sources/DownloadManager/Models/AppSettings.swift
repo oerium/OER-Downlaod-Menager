@@ -197,9 +197,10 @@ final class AppSettings: ObservableObject {
         var args: [String] = []
         switch videoContainer {
         case "mp4":
-            // Prefer H.264 (avc1) + AAC (mp4a) so videos never play as audio-only in QuickTime / Windows Media Player / Premiere.
-            expr = "bv*\(h)[vcodec^=avc1]+ba[acodec^=mp4a]/bv*\(h)[vcodec^=avc1]+ba/bv*\(h)[ext=mp4]+ba[ext=m4a]/bv*\(h)+ba/b\(h)/b"
-            args = ["-S", "vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4", "--remux-video", "mp4"]
+            // Resolution & FPS first (so 4K/2K VP9/AV1 are never downgraded to 480p H.264);
+            // prefer H.264 + AAC only as a tie-breaker at the same resolution.
+            expr = "bv*\(h)+ba/b\(h)/bv*+ba/b"
+            args = ["-S", "res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]
         case "webm":
             expr = "bv*\(h)[ext=webm]+ba[ext=webm]/bv*\(h)+ba/b\(h)/b"
             args = ["--merge-output-format", "webm"]

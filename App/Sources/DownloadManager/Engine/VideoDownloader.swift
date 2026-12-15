@@ -203,9 +203,9 @@ enum VideoDownloader {
             args += ["-f", "ba/b", "-x", "--audio-format", audioFmt, "--audio-quality", "0"]
         } else if let maxH = mediaOptions?.maxHeight, maxH > 0 {
             let h = "[height<=\(maxH)]"
-            args += ["-f", "bv*\(h)[vcodec^=avc1]+ba[acodec^=mp4a]/bv*\(h)[vcodec^=avc1]+ba/bv*\(h)[ext=mp4]+ba[ext=m4a]/bv*\(h)+ba/b\(h)/b",
-                     "-S", "vcodec:h264,acodec:aac,ext:mp4:m4a",
-                     "--merge-output-format", "mp4", "--remux-video", "mp4"]
+            args += ["-f", "bv*\(h)+ba/b\(h)/bv*+ba/b",
+                     "-S", "res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a",
+                     "--merge-output-format", "mp4"]
         } else {
             args += formatArgs
         }

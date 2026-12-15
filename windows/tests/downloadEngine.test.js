@@ -48,6 +48,9 @@ async function run() {
   assert.strictEqual(parseContentDisposition('attachment; filename="Ã§Ä±ktÄ±.mp4"'), 'çıktı.mp4');
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   assert.ok(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(css), 'styles.css must enforce [hidden] { display: none !important; }');
+  const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'engine', 'downloadEngine.js'), 'utf8');
+  assert.ok(!engineSrc.includes('[vcodec^=avc1]'), 'Format selector must not filter avc1 ahead of resolution (breaks 4K/2K)');
+  assert.ok(engineSrc.includes("'-S', 'res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a'"), 'Sort order must put res,fps before vcodec:h264');
   console.log('✓ Unit assertions passed');
 
   // 2. Live HTTP server for segmented, 200-fallback, and pause/resume tests
