@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Notification, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Notification, clipboard, screen, session } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -123,6 +123,7 @@ const binDir = path.join(appDataDir, 'bin');
 const updatesDir = path.join(appDataDir, 'updates');
 const settingsPath = path.join(appDataDir, 'settings.json');
 const historyPath = path.join(appDataDir, 'downloads.json');
+const siteCookiesPath = path.join(appDataDir, 'site-cookies.json');
 
 fs.mkdirSync(appDataDir, { recursive: true });
 fs.mkdirSync(binDir, { recursive: true });
@@ -138,6 +139,8 @@ const defaultSettings = {
   maxConcurrent: 4,
   speedLimitKBps: 0,
   autoStart: true,
+  openAtLogin: true,
+  minimizeToTray: true,
   notifyOnComplete: true,
   showCompletePopup: true,
   showDetailOnStart: false,
@@ -155,6 +158,28 @@ const defaultSettings = {
   autoUpdateYtDlp: true,
   onboardingDone: false
 };
+
+let savedSiteCookies = { cookies: [], domains: [], savedAt: 0 };
+try {
+  if (fs.existsSync(siteCookiesPath)) {
+    const parsed = JSON.parse(fs.readFileSync(siteCookiesPath, 'utf8'));
+    if (Array.isArray(parsed.cookies)) savedSiteCookies = parsed;
+  }
+} catch {}
+
+function persistSiteCookies(cookies) {
+  const domains = Array.from(new Set(cookies.map((c) => String(c.domain || '').replace(/^\./, '')).filter(Boolean))).sort();
+  savedSiteCookies = { cookies, domains, savedAt: Date.now() };
+  try { fs.writeFileSync(siteCookiesPath, JSON.stringify(savedSiteCookies, null, 2)); } catch {}
+  broadcastState(true);
+}
+
+function applyLoginItemSetting() {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: settings.openAtLogin !== false });
+  } catch {}
+}
 
 let settings = { ...defaultSettings };
 try {
@@ -321,6 +346,11 @@ function getPublicState() {
     denoPath: tools.deno,
     galleryDlPath: tools.galleryDl,
     aria2cPath: tools.aria2c,
+    siteLogin: {
+      count: (savedSiteCookies.cookies || []).length,
+      domains: savedSiteCookies.domains || [],
+      savedAt: savedSiteCookies.savedAt || 0
+    },
     activeCount,
     totalSpeed,
     doneCount,
@@ -420,6 +450,7 @@ async function handleDownloadCompleted(item) {
 const engine = new DownloadEngine({
   settingsGetter: () => settings,
   toolManager,
+  savedCookiesGetter: () => savedSiteCookies.cookies || [],
   onUpdate: (immediate) => broadcastState(immediate),
   onComplete: (item) => handleDownloadCompleted(item)
 });
@@ -438,33 +469,150 @@ function notifyUser(title, body) {
   } catch {}
 }
 
-function showCompletionPopup(item) {
-  const tr = settings.lang !== 'en';
-  const filePath = item.filePath || settings.downloadDir;
-  const folder = fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()
-    ? filePath
-    : path.dirname(filePath);
-  const parentWin = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined;
-  dialog.showMessageBox(parentWin, {
-    type: 'info',
-    title: tr ? 'İndirme Tamamlandı' : 'Download Complete',
-    message: item.name || (tr ? 'İndirme tamamlandı' : 'Download complete'),
-    detail: (tr ? 'Kayıt yeri: ' : 'Saved to: ') + folder,
-    buttons: [
-      tr ? 'Dosyayı Aç' : 'Open File',
-      tr ? 'Klasörde Göster' : 'Show in Folder',
-      tr ? 'Kapat' : 'Close'
-    ],
-    defaultId: 0,
-    cancelId: 2
-  }).then(({ response }) => {
-    if (response === 0 && filePath && fs.existsSync(filePath)) {
-      shell.openPath(filePath);
-    } else if (response === 1) {
-      if (filePath && fs.existsSync(filePath)) shell.showItemInFolder(filePath);
-      else shell.openPath(folder);
+async function revealOrOpenPath(item, mode = 'reveal') {
+  const candidates = [];
+  if (item && item.filePath) candidates.push(path.resolve(String(item.filePath)));
+  if (item && item.targetDir) candidates.push(path.resolve(String(item.targetDir)));
+  if (settings.downloadDir) candidates.push(path.resolve(String(settings.downloadDir)));
+
+  const primary = candidates[0] || '';
+  if (primary && fs.existsSync(primary)) {
+    try {
+      const st = fs.statSync(primary);
+      if (st.isDirectory()) {
+        const err = await shell.openPath(primary);
+        if (!err) return { ok: true };
+      } else if (mode === 'open') {
+        const err = await shell.openPath(primary);
+        if (!err) return { ok: true };
+        shell.showItemInFolder(primary);
+        return { ok: true };
+      } else {
+        shell.showItemInFolder(primary);
+        return { ok: true };
+      }
+    } catch {}
+  }
+
+  const dirFallbacks = [];
+  if (primary) dirFallbacks.push(path.dirname(primary));
+  if (item && item.targetDir) dirFallbacks.push(path.resolve(String(item.targetDir)));
+  if (settings.downloadDir) dirFallbacks.push(path.resolve(String(settings.downloadDir)));
+
+  for (const dir of dirFallbacks) {
+    if (dir && fs.existsSync(dir)) {
+      try {
+        const err = await shell.openPath(dir);
+        if (!err) return { ok: true };
+      } catch {}
     }
-  }).catch(() => {});
+  }
+
+  try {
+    const root = path.resolve(settings.downloadDir || app.getPath('downloads'));
+    fs.mkdirSync(root, { recursive: true });
+    await shell.openPath(root);
+  } catch {}
+  return { ok: true };
+}
+
+function fmtPopupBytes(b) {
+  const n = Number(b) || 0;
+  if (n <= 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+}
+
+const completionPopups = [];
+function showCompletionPopup(item) {
+  const filePath = item.filePath ? path.resolve(item.filePath) : (item.targetDir || settings.downloadDir);
+  let folder = item.targetDir || settings.downloadDir;
+  let canOpen = false;
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      const st = fs.statSync(filePath);
+      folder = st.isDirectory() ? filePath : path.dirname(filePath);
+      canOpen = true;
+    }
+  } catch {}
+
+  const width = 420;
+  const height = 166;
+  const display = screen.getPrimaryDisplay();
+  const wa = display.workArea;
+  const slot = completionPopups.length % 4;
+  const x = Math.max(wa.x + 16, wa.x + wa.width - width - 18 - slot * 20);
+  const y = Math.max(wa.y + 16, wa.y + wa.height - height - 18 - slot * 24);
+
+  const win = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  const sizeStr = fmtPopupBytes(item.total > 0 ? item.total : item.received);
+  const query = {
+    id: item.id || '',
+    lang: settings.lang === 'en' ? 'en' : 'tr',
+    theme: settings.appearanceMode || 'dark',
+    accent: settings.accentTheme || 'emerald',
+    name: item.name || '',
+    folder,
+    size: sizeStr,
+    canOpen: canOpen ? '1' : '0'
+  };
+  win.loadFile(path.join(__dirname, 'completion-popup.html'), { query });
+  win.once('ready-to-show', () => { if (!win.isDestroyed()) win.showInactive(); });
+  win.on('closed', () => {
+    const i = completionPopups.indexOf(win);
+    if (i !== -1) completionPopups.splice(i, 1);
+  });
+  completionPopups.push(win);
+}
+
+let siteLoginWindow = null;
+function openSiteLoginWindow(targetUrl) {
+  if (siteLoginWindow && !siteLoginWindow.isDestroyed()) {
+    siteLoginWindow.focus();
+    siteLoginWindow.loadURL(targetUrl);
+    return;
+  }
+  const loginSession = session.fromPartition('persist:oer-site-login');
+  siteLoginWindow = new BrowserWindow({
+    width: 920,
+    height: 700,
+    title: settings.lang === 'en' ? 'Site Login — OER Download Manager' : 'Site Girişi — OER Download Manager',
+    backgroundColor: '#14171a',
+    webPreferences: {
+      session: loginSession,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  siteLoginWindow.setMenuBarVisibility(false);
+  siteLoginWindow.loadURL(targetUrl);
+  siteLoginWindow.on('closed', async () => {
+    siteLoginWindow = null;
+    try {
+      const raw = await loginSession.cookies.get({});
+      persistSiteCookies(raw);
+    } catch {}
+  });
 }
 
 // ---------- Clipboard Watcher ----------
@@ -567,11 +715,7 @@ function startBridgeServer() {
         } else if (parsed.pathname === '/action') {
           if (json.action === 'open' || json.action === 'reveal') {
             const item = engine.downloads.find((d) => d.id === json.id);
-            if (item) {
-              if (json.action === 'open' && item.filePath && fs.existsSync(item.filePath)) shell.openPath(item.filePath);
-              else if (item.filePath && fs.existsSync(item.filePath)) shell.showItemInFolder(item.filePath);
-              else shell.openPath(settings.downloadDir);
-            }
+            if (item) revealOrOpenPath(item, json.action);
             result = { ok: true };
           } else {
             result = engine.action(json.id, json.action);
@@ -997,7 +1141,7 @@ function createMainWindow() {
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
   mainWindow.on('close', (e) => {
-    if (!isQuitting) {
+    if (!isQuitting && settings.minimizeToTray !== false) {
       e.preventDefault();
       mainWindow.hide();
     }
@@ -1055,16 +1199,13 @@ ipcMain.handle('add-download', (_, req) => {
   }
   return res;
 });
-ipcMain.handle('download-action', (_, { id, action }) => {
+ipcMain.handle('download-action', async (_, { id, action }) => {
   const item = engine.downloads.find((d) => d.id === id);
   if (action === 'open') {
-    if (item?.filePath && fs.existsSync(item.filePath)) shell.openPath(item.filePath);
-    return { ok: true };
+    return revealOrOpenPath(item, 'open');
   }
   if (action === 'reveal') {
-    if (item?.filePath && fs.existsSync(item.filePath)) shell.showItemInFolder(item.filePath);
-    else shell.openPath(item?.targetDir || settings.downloadDir);
-    return { ok: true };
+    return revealOrOpenPath(item, 'reveal');
   }
   if (action === 'openInBrowser') {
     if (item?.url) shell.openExternal(item.url);
@@ -1078,7 +1219,9 @@ ipcMain.handle('clear-completed', () => { engine.clearFinished(); return { ok: t
 ipcMain.handle('update-settings', (_, patch) => {
   settings = { ...settings, ...patch };
   if (settings.downloadDir) fs.mkdirSync(settings.downloadDir, { recursive: true });
+  if (Object.prototype.hasOwnProperty.call(patch, 'openAtLogin')) applyLoginItemSetting();
   saveSettings();
+  engine._pumpQueue();
   broadcastState(true);
   return { ok: true, settings };
 });
@@ -1087,9 +1230,50 @@ ipcMain.handle('pick-folder', async () => {
   if (res.canceled || !res.filePaths[0]) return null;
   return res.filePaths[0];
 });
-ipcMain.handle('open-folder', (_, dir) => {
-  const target = dir || settings.downloadDir;
-  if (fs.existsSync(target)) shell.openPath(target);
+ipcMain.handle('pick-torrent', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: [{ name: 'Torrent', extensions: ['torrent'] }]
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  return res.filePaths[0];
+});
+ipcMain.handle('set-magnet-handler', () => {
+  try {
+    const ok = app.setAsDefaultProtocolClient('magnet');
+    return { ok };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('open-site-login', (_, site) => {
+  const url = site === 'instagram'
+    ? 'https://www.instagram.com/accounts/login/'
+    : 'https://accounts.google.com/ServiceLogin?service=youtube';
+  openSiteLoginWindow(url);
+  return { ok: true };
+});
+ipcMain.handle('clear-site-cookies', async () => {
+  try {
+    const loginSession = session.fromPartition('persist:oer-site-login');
+    await loginSession.clearStorageData({ storages: ['cookies'] });
+  } catch {}
+  persistSiteCookies([]);
+  return { ok: true };
+});
+ipcMain.handle('remove-browser-only-site', (_, host) => {
+  const h = String(host || '').trim().toLowerCase();
+  settings.browserOnlySites = (settings.browserOnlySites || []).filter((s) => s.toLowerCase() !== h);
+  saveSettings();
+  broadcastState(true);
+  return { ok: true, browserOnlySites: settings.browserOnlySites };
+});
+ipcMain.handle('open-folder', async (_, dir) => {
+  const target = path.resolve(dir || settings.downloadDir);
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    await shell.openPath(target);
+  } catch {}
   return { ok: true };
 });
 ipcMain.handle('check-updates', () => checkForUpdates(true));
@@ -1154,6 +1338,7 @@ if (!gotLock) {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.okanerdagi.oer-download-manager');
     }
+    applyLoginItemSetting();
     createMainWindow();
     createTray();
     startBridgeServer();

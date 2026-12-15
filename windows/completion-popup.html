@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="tr" data-theme="dark" data-accent="emerald">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OER Download Manager</title>
+  <style>
+    :root {
+      --accent: #0fb880;
+      --accent-2: #33d99e;
+      --accent-soft: rgba(15, 184, 128, 0.14);
+      --accent-border: rgba(15, 184, 128, 0.30);
+    }
+    [data-accent="emerald"] { --accent: #0fb880; --accent-2: #33d99e; --accent-soft: rgba(15, 184, 128, 0.14); --accent-border: rgba(15, 184, 128, 0.30); }
+    [data-accent="ocean"]   { --accent: #0da6e8; --accent-2: #38bdf8; --accent-soft: rgba(13, 166, 232, 0.14); --accent-border: rgba(13, 166, 232, 0.30); }
+    [data-accent="violet"]  { --accent: #8c5cf5; --accent-2: #a68cfa; --accent-soft: rgba(140, 92, 245, 0.14); --accent-border: rgba(140, 92, 245, 0.30); }
+    [data-accent="coral"]   { --accent: #fa7317; --accent-2: #fa913d; --accent-soft: rgba(250, 115, 23, 0.14); --accent-border: rgba(250, 115, 23, 0.30); }
+    [data-accent="rose"]    { --accent: #ed4799; --accent-2: #f573b5; --accent-soft: rgba(237, 71, 153, 0.14); --accent-border: rgba(237, 71, 153, 0.30); }
+    [data-accent="amber"]   { --accent: #ebb308; --accent-2: #facc14; --accent-soft: rgba(235, 179, 8, 0.16); --accent-border: rgba(235, 179, 8, 0.30); }
+    [data-accent="ruby"]    { --accent: #f04545; --accent-2: #f77070; --accent-soft: rgba(240, 69, 69, 0.14); --accent-border: rgba(240, 69, 69, 0.30); }
+    [data-accent="slate"]   { --accent: #63738c; --accent-2: #94a3b8; --accent-soft: rgba(99, 115, 140, 0.16); --accent-border: rgba(99, 115, 140, 0.30); }
+
+    [data-theme="dark"] {
+      --bg: #181c20;
+      --surface: #22272d;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #eef2f5;
+      --muted: #93a0aa;
+    }
+    [data-theme="light"] {
+      --bg: #ffffff;
+      --surface: #f2f5f8;
+      --border: rgba(0, 0, 0, 0.12);
+      --text: #182026;
+      --muted: #5c6b77;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .card {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      border: 1px solid var(--accent-border);
+      border-radius: 13px;
+      padding: 15px 16px 13px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      -webkit-app-region: drag;
+    }
+
+    .top {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .badge-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .kicker {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .kicker-size {
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 11px;
+    }
+    .file-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .folder-path {
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .close-x {
+      -webkit-app-region: no-drag;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 6px;
+    }
+    .close-x:hover { background: var(--surface); color: var(--text); }
+
+    .sep {
+      height: 1px;
+      background: var(--border);
+      margin: 10px 0;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      -webkit-app-region: no-drag;
+    }
+    .spacer { flex: 1; }
+    button.btn {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button.btn:hover { filter: brightness(1.08); }
+    button.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="badge-ico">✓</div>
+      <div class="meta">
+        <div class="kicker">
+          <span id="kickerText">İndirme Tamamlandı</span>
+          <span class="kicker-size" id="sizeText"></span>
+        </div>
+        <div class="file-name" id="fileName">—</div>
+        <div class="folder-path" id="folderPath">—</div>
+      </div>
+      <button class="close-x" id="xBtn" title="Kapat">✕</button>
+    </div>
+
+    <div>
+      <div class="sep"></div>
+      <div class="actions">
+        <button class="btn primary" id="openBtn">Dosyayı Aç</button>
+        <button class="btn" id="revealBtn">Klasörde Göster</button>
+        <div class="spacer"></div>
+        <button class="btn" id="closeBtn">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id') || '';
+    const lang = params.get('lang') === 'en' ? 'en' : 'tr';
+    const theme = params.get('theme') || 'dark';
+    const accent = params.get('accent') || 'emerald';
+    const name = params.get('name') || '';
+    const folder = params.get('folder') || '';
+    const size = params.get('size') || '';
+    const canOpen = params.get('canOpen') !== '0';
+
+    const resolvedTheme = theme === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : theme;
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
+    document.documentElement.setAttribute('data-accent', accent);
+
+    const tr = lang !== 'en';
+    document.getElementById('kickerText').textContent = tr ? 'İndirme Tamamlandı' : 'Download Complete';
+    document.getElementById('sizeText').textContent = size ? `• ${size}` : '';
+    document.getElementById('fileName').textContent = name || (tr ? 'İndirme tamamlandı' : 'Download complete');
+    document.getElementById('folderPath').textContent = `📁 ${folder}`;
+    document.getElementById('folderPath').title = folder;
+    document.getElementById('openBtn').textContent = tr ? 'Dosyayı Aç' : 'Open File';
+    document.getElementById('revealBtn').textContent = tr ? 'Klasörde Göster' : 'Show in Folder';
+    document.getElementById('closeBtn').textContent = tr ? 'Kapat' : 'Close';
+    document.getElementById('openBtn').disabled = !canOpen;
+
+    document.getElementById('openBtn').addEventListener('click', () => {
+      window.oer.downloadAction(id, 'open');
+      window.close();
+    });
+    document.getElementById('revealBtn').addEventListener('click', () => {
+      window.oer.downloadAction(id, 'reveal');
+      window.close();
+    });
+    document.getElementById('closeBtn').addEventListener('click', () => window.close());
+    document.getElementById('xBtn').addEventListener('click', () => window.close());
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') window.close();
+    });
+  </script>
+</body>
+</html>

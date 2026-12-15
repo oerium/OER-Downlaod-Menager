@@ -26,6 +26,7 @@
       "preload.js",
       "renderer.js",
       "index.html",
+      "completion-popup.html",
       "styles.css",
       "engine/**/*",
       "assets/**/*"

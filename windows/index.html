@@ -74,65 +74,65 @@
 
     <!-- Main Detail Pane -->
     <div class="main-pane">
-      <!-- Window Toolbar (macOS Toolbar parity) -->
-      <div class="win-toolbar">
-        <div class="toolbar-actions">
-          <button class="tb-btn" id="tbAddBtn" title="Ctrl+N"><span>＋</span><span data-i18n="tbAdd">URL Ekle</span></button>
-          <button class="tb-btn" id="tbResumeAllBtn"><span>▶</span><span data-i18n="tbStart">Başlat</span></button>
-          <button class="tb-btn" id="tbPauseAllBtn"><span>■</span><span data-i18n="tbStop">Durdur</span></button>
-          <button class="tb-btn" id="tbClearBtn"><span>🗑</span><span data-i18n="tbClear">Temizle</span></button>
-          <button class="tb-btn" id="tbWizardBtn"><span>🧩</span><span data-i18n="tbWizard">Eklenti Kur</span></button>
-          <button class="tb-btn" id="tbSettingsBtn" title="Ctrl+,"><span>⚙</span><span data-i18n="settings">Ayarlar</span></button>
-        </div>
-        <div class="toolbar-right">
-          <input class="search-box" id="searchInput" type="search" placeholder="Listede ara" />
-        </div>
-      </div>
-
-      <!-- OER Emerald Studio Header Banner -->
+      <!-- Unified Single-Tier Studio Header + Toolbar -->
       <header class="oer-header">
-        <div class="brand-block">
-          <div class="brand-icon">↓</div>
-          <div class="brand-texts">
-            <div class="brand-title-row">
-              <span class="brand-name">OER Download Manager</span>
-              <span class="version-pill" id="versionPill">v1.2.1</span>
-            </div>
-            <div class="bridge-sub">
-              <span class="dot" id="bridgeDot"></span>
-              <span id="bridgeSubLabel">Tarayıcı Köprüsü Aktif · 10+ Platform</span>
+        <div class="header-row-top">
+          <div class="brand-block">
+            <div class="brand-icon">↓</div>
+            <div class="brand-texts">
+              <div class="brand-title-row">
+                <span class="brand-name">OER Download Manager</span>
+                <span class="version-pill" id="versionPill">v1.3.7</span>
+              </div>
+              <div class="bridge-sub">
+                <span class="dot" id="bridgeDot"></span>
+                <span id="bridgeSubLabel">Tarayıcı Köprüsü Aktif · 10+ Platform</span>
+              </div>
             </div>
           </div>
+
+          <div class="stat-pills">
+            <div class="stat-pill">
+              <span class="pill-ico">⚡</span>
+              <div>
+                <div class="pill-title" data-i18n="active">Aktif</div>
+                <div class="pill-val" id="statActive">0</div>
+              </div>
+            </div>
+            <div class="stat-pill">
+              <span class="pill-ico">⏱</span>
+              <div>
+                <div class="pill-title" data-i18n="speed">Hız</div>
+                <div class="pill-val" id="statSpeed">0 KB/s</div>
+              </div>
+            </div>
+            <div class="stat-pill">
+              <span class="pill-ico">✓</span>
+              <div>
+                <div class="pill-title" data-i18n="done">Biten</div>
+                <div class="pill-val" id="statDone">0</div>
+              </div>
+            </div>
+          </div>
+
+          <button class="primary-cta" id="newBtn" title="Ctrl+N">
+            <span>＋</span>
+            <span data-i18n="newDownload">Yeni İndirme</span>
+          </button>
         </div>
 
-        <div class="stat-pills">
-          <div class="stat-pill">
-            <span class="pill-ico">⚡</span>
-            <div>
-              <div class="pill-title" data-i18n="active">Aktif</div>
-              <div class="pill-val" id="statActive">0</div>
-            </div>
+        <div class="header-row-actions">
+          <div class="toolbar-actions">
+            <button class="tb-btn" id="tbResumeAllBtn"><span>▶</span><span data-i18n="tbStart">Başlat</span></button>
+            <button class="tb-btn" id="tbPauseAllBtn"><span>■</span><span data-i18n="tbStop">Durdur</span></button>
+            <button class="tb-btn" id="tbClearBtn"><span>🗑</span><span data-i18n="tbClear">Temizle</span></button>
+            <button class="tb-btn" id="tbWizardBtn"><span>🧩</span><span data-i18n="tbWizard">Eklenti Kur</span></button>
+            <button class="tb-btn" id="tbSettingsBtn" title="Ctrl+,"><span>⚙</span><span data-i18n="settings">Ayarlar</span></button>
           </div>
-          <div class="stat-pill">
-            <span class="pill-ico">⏱</span>
-            <div>
-              <div class="pill-title" data-i18n="speed">Hız</div>
-              <div class="pill-val" id="statSpeed">0 KB/s</div>
-            </div>
-          </div>
-          <div class="stat-pill">
-            <span class="pill-ico">✓</span>
-            <div>
-              <div class="pill-title" data-i18n="done">Biten</div>
-              <div class="pill-val" id="statDone">0</div>
-            </div>
+          <div class="toolbar-right">
+            <input class="search-box" id="searchInput" type="search" placeholder="Listede ara" />
           </div>
         </div>
-
-        <button class="primary-cta" id="newBtn">
-          <span>＋</span>
-          <span data-i18n="newDownload">Yeni İndirme</span>
-        </button>
       </header>
 
       <!-- Auto-Update Ready Banner -->
@@ -213,7 +213,10 @@
     <div class="modal modal-add">
       <div class="modal-header">
         <h2 data-i18n="addTitle">Yeni İndirme</h2>
-        <span class="url-kind-tag" id="urlKindTag" hidden></span>
+        <div class="btn-group" style="align-items:center">
+          <span class="url-kind-tag" id="urlKindTag" hidden></span>
+          <button type="button" class="sm" id="pickTorrentBtn" data-i18n="pickTorrent">📁 .torrent Seç…</button>
+        </div>
       </div>
       <p class="modal-desc" data-i18n="addDesc">Her satıra bir HTTP(S), Instagram, YouTube, Playlist veya magnet bağlantısı yapıştırın.</p>
       <textarea id="urlInput" class="mono-area" rows="3" placeholder="https://..."></textarea>
@@ -354,6 +357,10 @@
                 <input type="number" id="segmentsInput" min="1" max="16" value="12" />
               </div>
               <div class="field">
+                <label data-i18n="maxConcurrentLabel">Eşzamanlı İndirme (1–10)</label>
+                <input type="number" id="maxConcurrentInput" min="1" max="10" value="4" />
+              </div>
+              <div class="field">
                 <label data-i18n="speedLimitLabel">Hız Limiti (KB/s, 0 = Sınırsız)</label>
                 <input type="number" id="speedLimitInput" min="0" max="1000000" value="0" />
               </div>
@@ -362,6 +369,18 @@
               <label class="chk"><input type="checkbox" id="watchClipChk" /> <span data-i18n="watchClipboard">Panodaki indirilebilir bağlantıları otomatik algıla</span></label>
               <label class="chk"><input type="checkbox" id="showPopupChk" /> <span data-i18n="showPopup">İndirme tamamlanınca pencere göster</span></label>
               <label class="chk"><input type="checkbox" id="notifyChk" /> <span data-i18n="notifyDone">Tamamlanınca sistem bildirimi gönder</span></label>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3 data-i18n="secSystem">Sistem, Başlangıç & Magnet</h3>
+            <div class="check-col">
+              <label class="chk"><input type="checkbox" id="openAtLoginChk" /> <span data-i18n="openAtLogin">Windows açılışında otomatik başlat</span></label>
+              <label class="chk"><input type="checkbox" id="minimizeToTrayChk" /> <span data-i18n="minimizeToTray">Pencereyi kapatınca sistem tepsisinde arka planda çalış</span></label>
+            </div>
+            <div class="row mt-10">
+              <button type="button" class="sm" id="setMagnetBtn" style="flex:0" data-i18n="setMagnetBtn">Magnet Bağlantıları İçin Varsayılan Yap</button>
+              <span class="muted-text" id="magnetStatusText"></span>
             </div>
           </div>
 
@@ -395,7 +414,7 @@
           </div>
           <div class="settings-section">
             <h3 data-i18n="secBrowserOnly">Yalnızca Tarayıcıda İndirilen Siteler</h3>
-            <div id="browserOnlyList" class="pill-note">—</div>
+            <div id="browserOnlyList" class="chip-list">—</div>
           </div>
         </div>
 
@@ -415,6 +434,15 @@
 
         <!-- Tab 4: Video & Instagram Engines -->
         <div class="tab-panel" id="tab-video">
+          <div class="settings-section">
+            <h3 data-i18n="secSiteLogin">Site Girişi (Opsiyonel — Özel İçerikler İçin)</h3>
+            <p class="muted-text" id="siteLoginStatus">Uygulama içi oturum kapalı (tarayıcı çerezleri aktif)</p>
+            <div class="btn-group mt-10">
+              <button type="button" class="sm" id="ytLoginBtn" data-i18n="ytLoginBtn">YouTube Giriş…</button>
+              <button type="button" class="sm" id="igLoginBtn" data-i18n="igLoginBtn">Instagram Giriş…</button>
+              <button type="button" class="sm" id="clearLoginBtn" data-i18n="clearLoginBtn">Temizle</button>
+            </div>
+          </div>
           <div class="settings-section">
             <h3 data-i18n="secEngines">Video, Ses & Sosyal Medya Motorları</h3>
             <p class="muted-text" data-i18n="enginesHint">

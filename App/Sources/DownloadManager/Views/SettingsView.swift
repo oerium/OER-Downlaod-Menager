@@ -30,6 +30,7 @@ struct SettingsView: View {
                 FileTypesSettings().tabItem { Label(settings.L("Dosya Türleri", "File Types"), systemImage: "doc.badge.gearshape") }.tag(1)
                 BrowserSettings().tabItem { Label(settings.L("Tarayıcı Eklentileri", "Browser Extensions"), systemImage: "puzzlepiece.extension") }.tag(2)
                 VideoSettings().tabItem { Label(settings.L("Video & Instagram", "Video & Instagram"), systemImage: "film") }.tag(3)
+                FeedbackSettings().tabItem { Label(settings.L("Geri Bildirim", "Feedback"), systemImage: "exclamationmark.bubble") }.tag(4)
             }
         }
         .frame(width: 620, height: 560)
@@ -487,5 +488,84 @@ struct VideoSettings: View {
         p.canChooseDirectories = false
         p.showsHiddenFiles = true
         if p.runModal() == .OK, let u = p.url { settings.ytdlpPath = u.path }
+    }
+}
+
+// MARK: - Feedback (Windows 5th Tab Parity)
+
+struct FeedbackSettings: View {
+    @EnvironmentObject var settings: AppSettings
+    @State private var feedbackType = "Bug"
+    @State private var subject = ""
+    @State private var message = ""
+    @State private var sentHint: String?
+
+    var body: some View {
+        Form {
+            Section(settings.L("Geri Bildirim & Hata Raporu", "Feedback & Bug Report")) {
+                Picker(settings.L("Konu Türü", "Category"), selection: $feedbackType) {
+                    Text(settings.L("Hata / Çökme Raporu", "Bug / Crash Report")).tag("Bug")
+                    Text(settings.L("Özellik Önerisi", "Feature Request")).tag("Feature")
+                    Text(settings.L("Genel Geri Bildirim", "General Feedback")).tag("Feedback")
+                }
+                TextField(settings.L("Başlık", "Subject"), text: $subject, prompt: Text(settings.L("Kısa özet…", "Short summary…")))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(settings.L("Açıklama", "Description")).font(.caption).foregroundStyle(.secondary)
+                    TextEditor(text: $message)
+                        .font(.body)
+                        .frame(minHeight: 130)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                }
+                HStack {
+                    Button {
+                        submitToGitHub()
+                    } label: {
+                        Label(settings.L("Raporu Gönder (GitHub Issues)", "Submit Report (GitHub Issues)"), systemImage: "paperplane.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.accentTheme.primary)
+                    .disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Spacer()
+                    if let sentHint {
+                        Text(sentHint).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section(settings.L("Sistem Bilgisi (Rapora otomatik eklenir)", "System Info (Automatically attached)")) {
+                LabeledContent(settings.L("Sürüm", "Version"), value: "macOS v\(UpdateChecker.currentVersion)")
+                LabeledContent("macOS", value: ProcessInfo.processInfo.operatingSystemVersionString)
+                LabeledContent("yt-dlp", value: VideoDownloader.locateYtDlp(custom: settings.ytdlpPath) != nil ? settings.L("Kurulu", "Installed") : settings.L("Yok", "Missing"))
+                LabeledContent("ffmpeg", value: VideoDownloader.locateFfmpeg() != nil ? settings.L("Kurulu", "Installed") : settings.L("Yok", "Missing"))
+                LabeledContent("gallery-dl", value: InstagramDownloader.locateGalleryDL() != nil ? settings.L("Kurulu", "Installed") : settings.L("Yok", "Missing"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func submitToGitHub() {
+        let repo = settings.githubUpdateRepo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "oerium/OER-Downlaod-Menager"
+            : settings.githubUpdateRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = "[macOS v\(UpdateChecker.currentVersion)] \(feedbackType): \(subject.trimmingCharacters(in: .whitespacesAndNewlines))"
+        let body = """
+        \(message.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        ---
+        Platform: macOS (\(ProcessInfo.processInfo.operatingSystemVersionString))
+        Version: \(UpdateChecker.currentVersion)
+        yt-dlp: \(VideoDownloader.locateYtDlp(custom: settings.ytdlpPath) != nil ? "installed" : "missing")
+        ffmpeg: \(VideoDownloader.locateFfmpeg() != nil ? "installed" : "missing")
+        gallery-dl: \(InstagramDownloader.locateGalleryDL() != nil ? "installed" : "missing")
+        """
+        var comps = URLComponents(string: "https://github.com/\(repo)/issues/new")
+        comps?.queryItems = [
+            URLQueryItem(name: "title", value: title),
+            URLQueryItem(name: "body", value: body)
+        ]
+        if let url = comps?.url {
+            NSWorkspace.shared.open(url)
+            sentHint = settings.L("GitHub Issues tarayıcıda açıldı.", "Opened GitHub Issues in browser.")
+        }
     }
 }

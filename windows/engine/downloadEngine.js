@@ -50,9 +50,20 @@ const CATEGORY_FOLDERS = {
   }
 };
 
+function isTorrentFilePath(raw) {
+  const s = String(raw || '').trim();
+  if (!s || !/\.torrent$/i.test(s)) return false;
+  try {
+    return fs.existsSync(s) && fs.statSync(s).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function normalizeUrl(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
+  if (isTorrentFilePath(s)) return path.resolve(s);
   if (/^magnet:\?/i.test(s)) return s;
   if (/^https?:\/\//i.test(s)) return s;
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$|\?|#)/i.test(s)) {
@@ -64,6 +75,7 @@ function normalizeUrl(raw) {
 function isValidDownloadUrl(raw) {
   const s = normalizeUrl(raw);
   if (!s) return false;
+  if (isTorrentFilePath(s)) return true;
   if (/^magnet:\?xt=urn:btih:/i.test(s)) return true;
   try {
     const u = new URL(s);
@@ -464,13 +476,34 @@ class ToolManager {
 }
 
 class DownloadEngine {
-  constructor({ settingsGetter, toolManager, onUpdate, onComplete }) {
+  constructor({ settingsGetter, toolManager, savedCookiesGetter, onUpdate, onComplete }) {
     this.getSettings = settingsGetter;
     this.tools = toolManager;
+    this.getSavedCookies = savedCookiesGetter || (() => []);
     this.onUpdate = onUpdate || (() => {});
     this.onComplete = onComplete || (() => {});
     this.downloads = [];
     this.activeControllers = new Map();
+  }
+
+  _maxConcurrent() {
+    const n = Number(this.getSettings().maxConcurrent) || 4;
+    return Math.max(1, Math.min(10, n));
+  }
+
+  _canStartMore() {
+    return this.activeControllers.size < this._maxConcurrent();
+  }
+
+  _pumpQueue() {
+    if (!this._canStartMore()) return;
+    const queued = this.downloads
+      .filter((d) => d.state === 'queued' && !this.activeControllers.has(d.id))
+      .reverse();
+    for (const item of queued) {
+      if (!this._canStartMore()) break;
+      this._launchItem(item);
+    }
   }
 
   loadHistory(saved) {
@@ -521,7 +554,7 @@ class DownloadEngine {
     const opts = req.options || {};
     const mode = opts.mode || req.kind || 'auto';
     let kind = 'file';
-    if (isMagnetUrl(rawUrl) || mode === 'torrent') {
+    if (isMagnetUrl(rawUrl) || isTorrentFilePath(rawUrl) || mode === 'torrent') {
       kind = 'torrent';
     } else if (isInstagramUrl(rawUrl) && mode !== 'file') {
       kind = 'instagram';
@@ -532,8 +565,12 @@ class DownloadEngine {
     let fallbackName = req.filename || '';
     if (!fallbackName) {
       if (kind === 'torrent') {
-        const dn = rawUrl.match(/[?&]dn=([^&]+)/i);
-        fallbackName = dn ? decodeURIComponent(dn[1].replace(/\+/g, ' ')) : 'Torrent';
+        if (isTorrentFilePath(rawUrl)) {
+          fallbackName = path.basename(rawUrl, '.torrent');
+        } else {
+          const dn = rawUrl.match(/[?&]dn=([^&]+)/i);
+          fallbackName = dn ? decodeURIComponent(dn[1].replace(/\+/g, ' ')) : 'Torrent';
+        }
       } else {
         try {
           const u = new URL(rawUrl);
@@ -582,12 +619,23 @@ class DownloadEngine {
     this.onUpdate(true);
 
     if (this.getSettings().autoStart !== false || req.forceStart || req.isAppUpdate) {
-      this.startItem(item);
+      this.startItem(item, !!req.forceStart || !!req.isAppUpdate);
     }
     return { ok: true, id: item.id, item };
   }
 
-  startItem(item) {
+  startItem(item, bypassQueue = false) {
+    if (!item || this.activeControllers.has(item.id)) return;
+    if (!bypassQueue && !this._canStartMore()) {
+      item.state = 'queued';
+      item.stage = this.getSettings().lang !== 'en' ? 'Sırada bekliyor…' : 'Waiting in queue…';
+      this.onUpdate(true);
+      return;
+    }
+    this._launchItem(item);
+  }
+
+  _launchItem(item) {
     if (!item || this.activeControllers.has(item.id)) return;
     if (item.kind === 'torrent') {
       this._startTorrentDownload(item);
@@ -634,12 +682,15 @@ class DownloadEngine {
     }
 
     this.onUpdate(true);
+    if (['pause', 'cancel', 'remove', 'deleteFile'].includes(act)) {
+      setTimeout(() => this._pumpQueue(), 50);
+    }
     return { ok: true, item };
   }
 
   pauseAll() {
     for (const d of this.downloads) {
-      if (d.state === 'downloading' || d.state === 'probing') {
+      if (d.state === 'downloading' || d.state === 'probing' || d.state === 'queued') {
         this.action(d.id, 'pause');
       }
     }
@@ -648,9 +699,12 @@ class DownloadEngine {
   resumeAll() {
     for (const d of this.downloads) {
       if (d.state === 'paused' || d.state === 'failed' || d.state === 'queued') {
-        this.action(d.id, 'resume');
+        d.error = '';
+        d.state = 'queued';
       }
     }
+    this.onUpdate(true);
+    this._pumpQueue();
   }
 
   clearFinished() {
@@ -829,6 +883,7 @@ class DownloadEngine {
       this.onUpdate(true);
     } finally {
       this.activeControllers.delete(item.id);
+      this._pumpQueue();
     }
   }
 
@@ -1071,7 +1126,8 @@ class DownloadEngine {
       return;
     }
 
-    const cookieFile = writeCookiesTxt(item.cookies);
+    const effectiveCookies = (Array.isArray(item.cookies) && item.cookies.length) ? item.cookies : this.getSavedCookies();
+    const cookieFile = writeCookiesTxt(effectiveCookies);
     const runAttempt = (useCookies) => new Promise((resolve) => {
       item.state = 'downloading';
       item.stage = tr ? 'Video bilgisi alınıyor…' : 'Fetching video info…';
@@ -1083,11 +1139,14 @@ class DownloadEngine {
       const isAudio = mode === 'audio' || !!audioFmt || !!opts.audioOnly;
       const cat = isAudio ? 'music' : (mode === 'srt' || mode === 'subtitles' ? 'document' : (mode === 'thumbnail' ? 'image' : 'video'));
       const outDir = this.getTargetDir(cat, 'file');
+      item.targetDir = outDir;
       fs.mkdirSync(outDir, { recursive: true });
 
       const args = [
         '--newline',
         '--progress',
+        '--encoding', 'utf-8',
+        '--print', 'after_move:OER_FINAL_PATH:%(filepath)s',
         '-N', String(Math.max(4, Math.min(16, Number(s.segmentCount) || 8))),
         '--retries', '10',
         '--fragment-retries', '10',
@@ -1147,12 +1206,24 @@ class DownloadEngine {
         if (!line.trim()) return;
         item.log = (item.log + line + '\n').slice(-6000);
 
+        const finalPrintMatch = line.match(/^OER_FINAL_PATH:(.+)$/);
+        if (finalPrintMatch) {
+          const exactDest = path.resolve(finalPrintMatch[1].trim().replace(/^"|"$/g, ''));
+          if (exactDest && exactDest !== 'NA') {
+            item.filePath = exactDest;
+            item.targetDir = path.dirname(exactDest);
+            item.name = path.basename(exactDest);
+            item.category = detectCategory(item.name, 'file');
+            return;
+          }
+        }
+
         const destMatch = line.match(/Destination:\s+(.+)$/i)
           || line.match(/Merging formats into\s+"([^"]+)"/i)
           || line.match(/\[ExtractAudio\]\s+Destination:\s+(.+)$/i)
           || line.match(/Writing video thumbnail.+to:\s+(.+)$/i);
         if (destMatch) {
-          const dest = destMatch[1].trim().replace(/^"|"$/g, '');
+          const dest = path.resolve(destMatch[1].trim().replace(/^"|"$/g, ''));
           item.filePath = dest;
           item.name = path.basename(dest);
           item.category = detectCategory(item.name, 'file');
@@ -1224,6 +1295,7 @@ class DownloadEngine {
 
     if (res.code === 0) {
       item.state = 'completed';
+      item.targetDir = res.outDir || item.targetDir;
       if (!item.filePath) item.filePath = res.outDir;
       if (item.filePath && fs.existsSync(item.filePath) && fs.statSync(item.filePath).isFile()) {
         const sz = fs.statSync(item.filePath).size;
@@ -1240,6 +1312,7 @@ class DownloadEngine {
       item.error = (res.stderr.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || `yt-dlp exit ${res.code}`).slice(0, 280);
       this.onUpdate(true);
     }
+    this._pumpQueue();
   }
 
   // ---------- Instagram Engine (gallery-dl for photos/carousels/profiles, yt-dlp for reels) ----------
@@ -1259,8 +1332,10 @@ class DownloadEngine {
     }
 
     const outDir = this.getTargetDir('image', 'instagram');
+    item.targetDir = outDir;
     fs.mkdirSync(outDir, { recursive: true });
-    const cookieFile = writeCookiesTxt(item.cookies);
+    const effectiveCookies = (Array.isArray(item.cookies) && item.cookies.length) ? item.cookies : this.getSavedCookies();
+    const cookieFile = writeCookiesTxt(effectiveCookies);
     const args = ['-d', outDir];
     if (cookieFile) args.push('--cookies', cookieFile);
     args.push(item.url);
@@ -1281,7 +1356,7 @@ class DownloadEngine {
         item.log = (item.log + l + '\n').slice(-6000);
         if (fs.existsSync(l)) {
           count += 1;
-          item.filePath = l;
+          item.filePath = path.resolve(l);
           item.name = path.basename(l);
           item.stage = tr ? `${count} öğe indirildi…` : `${count} items downloaded…`;
           this.onUpdate(false);
@@ -1302,9 +1377,12 @@ class DownloadEngine {
         item.received = item.total;
         this.onUpdate(true);
         this.onComplete(item);
+        this._pumpQueue();
       } else if (item.state !== 'paused' && item.state !== 'cancelled') {
         // Fallback to yt-dlp if gallery-dl fails (e.g. reel without /reel/ path)
         this._startVideoDownload(item);
+      } else {
+        this._pumpQueue();
       }
     });
   }
@@ -1326,6 +1404,7 @@ class DownloadEngine {
 
     const outDir = path.join(this.getSettings().downloadDir, `Torrent-${item.id.slice(0, 8)}`);
     fs.mkdirSync(outDir, { recursive: true });
+    item.targetDir = outDir;
     item.filePath = outDir;
     item.state = 'downloading';
     item.stage = tr ? 'Eşlere bağlanılıyor (aria2c)…' : 'Connecting to peers (aria2c)…';
@@ -1371,6 +1450,7 @@ class DownloadEngine {
         item.error = (stderrBuf.trim().slice(-200) || `aria2c exit ${code}`);
         this.onUpdate(true);
       }
+      this._pumpQueue();
     });
   }
 

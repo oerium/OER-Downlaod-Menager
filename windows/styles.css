@@ -48,6 +48,12 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+/* Custom Slim Themed Scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
 html, body {
   margin: 0;
   padding: 0;
@@ -130,22 +136,36 @@ html, body {
   background: var(--bg);
 }
 
-/* Window Toolbar */
-.win-toolbar {
+/* Unified Single-Tier Studio Header */
+.oer-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface) 65%);
+  border-bottom: 1px solid var(--border);
+}
+.header-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.header-row-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
 }
 .toolbar-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .tb-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
+  padding: 4px 9px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -158,28 +178,16 @@ html, body {
 .tb-btn:hover { background: var(--hover); border-color: var(--border); }
 
 .search-box {
-  width: 210px;
+  width: 220px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 7px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   color: var(--text);
   font-size: 12px;
   outline: none;
 }
 .search-box:focus { border-color: var(--accent); }
-
-/* OER Studio Header Banner */
-.oer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  background: linear-gradient(90deg, var(--accent-soft) 0%, transparent 70%);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
 .brand-block { display: flex; align-items: center; gap: 9px; }
 .brand-icon {
   width: 32px;
@@ -695,6 +703,35 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   padding: 7px 10px;
   line-height: 1.4;
 }
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.site-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.site-chip-del {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 2px;
+  font-size: 11px;
+  cursor: pointer;
+  line-height: 1;
+}
+.site-chip-del:hover { color: var(--danger); }
 
 /* 8-Color Accent Grid */
 .accent-grid {

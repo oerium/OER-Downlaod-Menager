@@ -36,7 +36,7 @@ const I18N = {
     badgeIg: '📷 Instagram Reels & Profil', badgeTurbo: '⚡ 16x Parçalı & Torrent',
     startFirst: 'İlk İndirmeyi Başlat (Ctrl+N)',
     download: 'İndir', dismiss: 'Kapat',
-    addTitle: 'Yeni İndirme',
+    addTitle: 'Yeni İndirme', pickTorrent: '📁 .torrent Seç…',
     addDesc: 'Her satıra bir HTTP(S), Instagram, YouTube, Playlist veya magnet bağlantısı yapıştırın.',
     igModeTitle: 'Instagram İndirme Modu', igAuto: 'Otomatik', igReel: 'Reels / Video', igPost: 'Fotoğraf / Carousel', igStories: 'Hikaye', igProfile: 'Tüm Profil',
     ytStudioTitle: 'YouTube & Video Stüdyo Seçenekleri', modeAuto: 'Otomatik', modeFile: 'Dosya', modeVideo: 'Video (MP4)', modeThumb: 'Kapak',
@@ -50,9 +50,13 @@ const I18N = {
     secAppearance: 'Görünüm ve Renk Teması', appearanceMode: 'Görünüm Modu', modeSystem: 'Sistem', modeLight: 'Açık', modeDark: 'Koyu', accentColor: 'Vurgu Rengi',
     secDownloads: 'İndirmeler ve Klasörleme', folderLabel: 'İndirme Klasörü', show: 'Göster', choose: 'Seç…',
     organizeCat: 'İndirmeleri kategori klasörlerine ayır (Arşivler, Resimler, Videolar, Müzikler, Belgeler…)',
-    segmentsLabel: 'Parça Sayısı (1–16)', speedLimitLabel: 'Hız Limiti (KB/s, 0 = Sınırsız)',
+    segmentsLabel: 'Parça Sayısı (1–16)', maxConcurrentLabel: 'Eşzamanlı İndirme (1–10)', speedLimitLabel: 'Hız Limiti (KB/s, 0 = Sınırsız)',
     watchClipboard: 'Panodaki indirilebilir bağlantıları otomatik algıla',
     showPopup: 'İndirme tamamlanınca pencere göster', notifyDone: 'Tamamlanınca sistem bildirimi gönder',
+    secSystem: 'Sistem, Başlangıç & Magnet', openAtLogin: 'Windows açılışında otomatik başlat',
+    minimizeToTray: 'Pencereyi kapatınca sistem tepsisinde arka planda çalış',
+    setMagnetBtn: 'Magnet Bağlantıları İçin Varsayılan Yap',
+    secSiteLogin: 'Site Girişi (Opsiyonel — Özel İçerikler İçin)', ytLoginBtn: 'YouTube Giriş…', igLoginBtn: 'Instagram Giriş…', clearLoginBtn: 'Temizle',
     secUpdates: 'Otomatik Güncelleme (SHA-256 Doğrulamalı)', checkUpdates: 'Güncelleme Kontrol Et',
     secCapture: 'Tarayıcıda Yakalanacak Dosya Grupları', customExtsLabel: 'Özel Uzantılar (virgülle ayırın)',
     secBrowserOnly: 'Yalnızca Tarayıcıda İndirilen Siteler',
@@ -91,7 +95,7 @@ const I18N = {
     badgeIg: '📷 Instagram Reels & Profile', badgeTurbo: '⚡ 16x Multi-Part & Torrent',
     startFirst: 'Start First Download (Ctrl+N)',
     download: 'Download', dismiss: 'Dismiss',
-    addTitle: 'New Download',
+    addTitle: 'New Download', pickTorrent: '📁 Pick .torrent…',
     addDesc: 'Paste one HTTP(S), Instagram, YouTube, Playlist or magnet link per line.',
     igModeTitle: 'Instagram Download Mode', igAuto: 'Auto', igReel: 'Reels / Video', igPost: 'Photo / Carousel', igStories: 'Stories', igProfile: 'Full Profile',
     ytStudioTitle: 'YouTube & Video Studio Options', modeAuto: 'Auto', modeFile: 'File', modeVideo: 'Video (MP4)', modeThumb: 'Cover',
@@ -105,9 +109,13 @@ const I18N = {
     secAppearance: 'Appearance & Color Theme', appearanceMode: 'Appearance Mode', modeSystem: 'System', modeLight: 'Light', modeDark: 'Dark', accentColor: 'Accent Color',
     secDownloads: 'Downloads & Folders', folderLabel: 'Download Folder', show: 'Show', choose: 'Choose…',
     organizeCat: 'Organize downloads into category subfolders (Archives, Images, Videos, Music, Documents…)',
-    segmentsLabel: 'Parallel Segments (1–16)', speedLimitLabel: 'Speed Limit (KB/s, 0 = Unlimited)',
+    segmentsLabel: 'Parallel Segments (1–16)', maxConcurrentLabel: 'Concurrent Downloads (1–10)', speedLimitLabel: 'Speed Limit (KB/s, 0 = Unlimited)',
     watchClipboard: 'Automatically detect downloadable links in clipboard',
     showPopup: 'Show completion popup when finished', notifyDone: 'Send system notification when finished',
+    secSystem: 'System, Startup & Magnet', openAtLogin: 'Open automatically at Windows login',
+    minimizeToTray: 'Keep running in system tray when window is closed',
+    setMagnetBtn: 'Set as Default for Magnet Links',
+    secSiteLogin: 'Site Login (Optional — For Private Content)', ytLoginBtn: 'YouTube Login…', igLoginBtn: 'Instagram Login…', clearLoginBtn: 'Clear',
     secUpdates: 'Auto-Update (SHA-256 Verified)', checkUpdates: 'Check for Updates',
     secCapture: 'Browser Capture File Groups', customExtsLabel: 'Custom Extensions (comma-separated)',
     secBrowserOnly: 'Browser-Only Sites',
@@ -351,6 +359,8 @@ function render(state) {
   if (document.getElementById('settingsModal').classList.contains('open')) {
     renderToolsList();
     renderBrowserCards();
+    renderBrowserOnlySites();
+    renderSiteLoginStatus();
   }
   if (document.getElementById('wizardModal').classList.contains('open')) {
     renderWizard();
@@ -630,7 +640,7 @@ function detectAddUrlKind() {
   const isIg = /instagram\.com/.test(first);
   const isYt = /youtube\.com|youtu\.be/.test(first);
   const isPl = /list=|\/playlist/.test(first);
-  const isMag = /^magnet:\?/.test(first);
+  const isMag = /^magnet:\?/.test(first) || /\.torrent$/i.test(first);
 
   const tag = document.getElementById('urlKindTag');
   if (isIg) { tag.textContent = '📷 Instagram'; tag.hidden = false; }
@@ -644,6 +654,13 @@ function detectAddUrlKind() {
 }
 
 document.getElementById('urlInput').addEventListener('input', detectAddUrlKind);
+document.getElementById('pickTorrentBtn').addEventListener('click', async () => {
+  const file = await window.oer.pickTorrent();
+  if (!file) return;
+  const inp = document.getElementById('urlInput');
+  inp.value = inp.value.trim() ? `${inp.value.trim()}\n${file}` : file;
+  detectAddUrlKind();
+});
 
 document.getElementById('igModeSeg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-val]');
@@ -660,7 +677,6 @@ document.getElementById('ytActionSeg').addEventListener('click', (e) => {
 });
 
 document.getElementById('newBtn').addEventListener('click', () => openAddModal());
-document.getElementById('tbAddBtn').addEventListener('click', () => openAddModal());
 document.getElementById('emptyAddBtn').addEventListener('click', () => openAddModal());
 document.getElementById('cancelAddBtn').addEventListener('click', () => addModal.classList.remove('open'));
 
@@ -765,6 +781,41 @@ function renderBrowserCards() {
   }).join('');
 }
 
+function renderBrowserOnlySites() {
+  const listEl = document.getElementById('browserOnlyList');
+  if (!listEl) return;
+  const sites = currentState?.settings?.browserOnlySites || [];
+  const tr = (currentState?.settings?.lang || 'tr') !== 'en';
+  if (!sites.length) {
+    listEl.innerHTML = `<span class="muted-text">${tr ? 'Site yok' : 'No sites'}</span>`;
+    return;
+  }
+  listEl.innerHTML = sites.map((site) => `
+    <span class="site-chip">
+      <span>${esc(site)}</span>
+      <button type="button" class="site-chip-del" data-remove-site="${esc(site)}" title="${tr ? 'Kaldır' : 'Remove'}">✕</button>
+    </span>
+  `).join('');
+}
+
+function renderSiteLoginStatus() {
+  const el = document.getElementById('siteLoginStatus');
+  const clr = document.getElementById('clearLoginBtn');
+  if (!el) return;
+  const tr = (currentState?.settings?.lang || 'tr') !== 'en';
+  const login = currentState?.siteLogin || { count: 0, domains: [] };
+  if (login.count > 0) {
+    const doms = (login.domains || []).slice(0, 4).join(', ');
+    el.innerHTML = `<span class="tool-ok">✓ ${tr ? 'Oturum açık' : 'Signed in'}:</span> ${esc(doms)} (${login.count} ${tr ? 'çerez' : 'cookies'})`;
+    if (clr) clr.disabled = false;
+  } else {
+    el.textContent = tr
+      ? 'Uygulama içi oturum kapalı (tarayıcı çerezleri aktif)'
+      : 'Not signed in (browser cookies active)';
+    if (clr) clr.disabled = true;
+  }
+}
+
 function openSettingsModal() {
   const s = currentState?.settings || {};
   draftAppearance = s.appearanceMode || 'system';
@@ -776,14 +827,20 @@ function openSettingsModal() {
   renderAccentGrid();
   renderToolsList();
   renderBrowserCards();
+  renderBrowserOnlySites();
+  renderSiteLoginStatus();
 
   document.getElementById('folderInput').value = s.downloadDir || '';
   document.getElementById('organizeCatChk').checked = s.organizeByCategory !== false;
   document.getElementById('segmentsInput').value = s.segmentCount || 12;
+  document.getElementById('maxConcurrentInput').value = s.maxConcurrent || 4;
   document.getElementById('speedLimitInput').value = s.speedLimitKBps || 0;
   document.getElementById('watchClipChk').checked = s.watchClipboard !== false;
   document.getElementById('showPopupChk').checked = s.showCompletePopup !== false;
   document.getElementById('notifyChk').checked = s.notifyOnComplete !== false;
+  document.getElementById('openAtLoginChk').checked = s.openAtLogin !== false;
+  document.getElementById('minimizeToTrayChk').checked = s.minimizeToTray !== false;
+  document.getElementById('magnetStatusText').textContent = '';
   document.getElementById('autoUpdateAppChk').checked = s.autoUpdateApp !== false;
   document.getElementById('autoUpdateYtDlpChk').checked = s.autoUpdateYtDlp !== false;
   document.getElementById('repoInput').value = s.githubUpdateRepo || 'oerium/OER-Downlaod-Menager';
@@ -791,7 +848,6 @@ function openSettingsModal() {
   const groups = new Set(s.captureGroupIDs || []);
   document.querySelectorAll('.cap-group').forEach((chk) => { chk.checked = groups.has(chk.value); });
   document.getElementById('customExtsInput').value = s.customExtensions || '';
-  document.getElementById('browserOnlyList').textContent = (s.browserOnlySites || []).join(', ') || '—';
   document.getElementById('videoContainerSelect').value = s.videoContainer || 'mp4';
   document.getElementById('videoMaxHeightSelect').value = String(s.videoMaxHeight ?? 1080);
 
@@ -1049,6 +1105,22 @@ document.getElementById('sendFeedbackBtn').addEventListener('click', () => {
   });
 });
 
+document.getElementById('browserOnlyList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-remove-site]');
+  if (!btn) return;
+  window.oer.removeBrowserOnlySite(btn.getAttribute('data-remove-site'));
+});
+document.getElementById('setMagnetBtn').addEventListener('click', async () => {
+  const res = await window.oer.setMagnetHandler();
+  const tr = (currentState?.settings?.lang || 'tr') !== 'en';
+  document.getElementById('magnetStatusText').textContent = res?.ok
+    ? (tr ? '✓ Magnet bağlantıları artık OER Download Manager ile açılıyor.' : '✓ OER Download Manager is now the default for magnet links.')
+    : (res?.error || (tr ? 'Ayarlanamadı' : 'Could not set default'));
+});
+document.getElementById('ytLoginBtn').addEventListener('click', () => window.oer.openSiteLogin('youtube'));
+document.getElementById('igLoginBtn').addEventListener('click', () => window.oer.openSiteLogin('instagram'));
+document.getElementById('clearLoginBtn').addEventListener('click', () => window.oer.clearSiteCookies());
+
 document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
   const captureGroupIDs = Array.from(document.querySelectorAll('.cap-group:checked')).map((c) => c.value);
   await window.oer.updateSettings({
@@ -1057,10 +1129,13 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
     downloadDir: document.getElementById('folderInput').value.trim(),
     organizeByCategory: document.getElementById('organizeCatChk').checked,
     segmentCount: Math.max(1, Math.min(16, parseInt(document.getElementById('segmentsInput').value, 10) || 12)),
+    maxConcurrent: Math.max(1, Math.min(10, parseInt(document.getElementById('maxConcurrentInput').value, 10) || 4)),
     speedLimitKBps: Math.max(0, parseInt(document.getElementById('speedLimitInput').value, 10) || 0),
     watchClipboard: document.getElementById('watchClipChk').checked,
     showCompletePopup: document.getElementById('showPopupChk').checked,
     notifyOnComplete: document.getElementById('notifyChk').checked,
+    openAtLogin: document.getElementById('openAtLoginChk').checked,
+    minimizeToTray: document.getElementById('minimizeToTrayChk').checked,
     autoUpdateApp: document.getElementById('autoUpdateAppChk').checked,
     autoUpdateYtDlp: document.getElementById('autoUpdateYtDlpChk').checked,
     githubUpdateRepo: document.getElementById('repoInput').value.trim() || 'oerium/OER-Downlaod-Menager',
