@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Sürüm numarası (örnek: 1.0.1)'
+        description: 'Sürüm numarası (örnek: 1.3.8)'
         required: true
-        default: '1.0.0'
+        default: '1.3.8'
+      include_macos:
+        description: 'GitHub macOS runner derlemesini dahil et'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,6 +21,7 @@ permissions:
 jobs:
   build-macos:
     name: macOS Universal (.dmg + .zip)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
     runs-on: macos-15
     continue-on-error: true
     steps:
