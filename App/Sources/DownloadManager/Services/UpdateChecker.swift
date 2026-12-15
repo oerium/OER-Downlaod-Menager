@@ -57,8 +57,9 @@ final class UpdateChecker: ObservableObject {
             checking = false
             return
         }
-        var req = URLRequest(url: apiURL)
+        var req = URLRequest(url: apiURL, timeoutInterval: 15)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("OER-Download-Manager/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             DispatchQueue.main.async {
@@ -69,7 +70,9 @@ final class UpdateChecker: ObservableObject {
                 guard let data, let http = resp as? HTTPURLResponse, http.statusCode == 200,
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = obj["tag_name"] as? String else {
-                    self.lastError = error?.localizedDescription ?? String(localized: "No release information available yet.")
+                    let code = (resp as? HTTPURLResponse)?.statusCode
+                    self.lastError = error?.localizedDescription
+                        ?? (code.map { "HTTP \($0) (\(Self.repo))" } ?? String(localized: "No release information available yet."))
                     if interactive { self.showNoUpdate(error: self.lastError) }
                     return
                 }
