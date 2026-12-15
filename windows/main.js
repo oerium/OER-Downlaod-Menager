@@ -695,25 +695,34 @@ function installReadyUpdateAndQuit() {
     return { ok: false };
   }
   const installer = updateState.installerPath;
-  const exePath = process.execPath;
+  const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
+  const exePath = portableTarget || process.execPath;
+  const isPortable = Boolean(portableTarget);
+
   try {
-    // Silent in-place update + automatic relaunch (zero manual install wizard)
-    const helperCmd = path.join(updatesDir, 'apply-update.cmd');
-    const script = [
-      '@echo off',
-      'timeout /t 1 /nobreak >nul',
-      `"${installer}" /S`,
-      `start "" "${exePath}"`,
-      'del "%~f0"'
-    ].join('\r\n');
-    fs.writeFileSync(helperCmd, script, 'utf8');
-    const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
+    // Use PowerShell with $env:... variables (zero cmd.exe space-quoting bugs, waits cleanly for PID exit)
+    const psCmd = isPortable
+      ? '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
+      : '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; $proc = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Wait -PassThru; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
+
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        OER_WAIT_PID: String(process.pid),
+        OER_INSTALLER: installer,
+        OER_APP_EXE: exePath
+      }
+    });
     child.unref();
   } catch {
     shell.openPath(installer);
   }
   isQuitting = true;
-  setTimeout(() => app.quit(), 350);
+  if (bridgeServer) { try { bridgeServer.close(); } catch {} }
+  setTimeout(() => app.exit(0), 250);
   return { ok: true };
 }
 
@@ -721,12 +730,12 @@ async function checkForUpdates(interactive = false) {
   if (updateState.status === 'downloading') return updateState;
   const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
   const tr = settings.lang !== 'en';
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
 
   updateState = { ...updateState, status: 'checking', error: '' };
   broadcastState(true);
 
   try {
-    // Rate-limit-free https://github.com/<repo>/releases/latest redirect + SHA256SUMS.txt
     const latestReq = await httpRequest(`https://github.com/${repo}/releases/latest`, { method: 'HEAD', timeoutMs: 15000 });
     latestReq.res.resume();
     const finalUrl = latestReq.finalUrl || '';
@@ -751,7 +760,8 @@ async function checkForUpdates(interactive = false) {
       return updateState;
     }
 
-    let setupName = `OER-Download-Manager-Setup-${latest}.exe`;
+    const assetRegex = isPortable ? /portable.*\.exe$/i : /setup.*\.exe$/i;
+    let assetName = isPortable ? `OER-Download-Manager-${latest}-Portable.exe` : `OER-Download-Manager-Setup-${latest}.exe`;
     let expectedSha256 = '';
     try {
       const shaRes = await httpRequest(`https://github.com/${repo}/releases/download/${rawTag}/SHA256SUMS.txt`, { timeoutMs: 15000 });
@@ -759,17 +769,18 @@ async function checkForUpdates(interactive = false) {
       for await (const c of shaRes.res) shaText += c;
       for (const line of shaText.split(/\r?\n/)) {
         const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-        if (m && /setup.*\.exe$/i.test(m[2].trim())) {
+        if (m && assetRegex.test(m[2].trim())) {
           expectedSha256 = m[1];
-          setupName = m[2].trim();
+          assetName = m[2].trim();
           break;
         }
       }
     } catch {}
 
-    const setupUrl = `https://github.com/${repo}/releases/download/${rawTag}/${encodeURIComponent(setupName)}`;
+    const ghAssetName = assetName.replace(/\s+/g, '.');
+    const setupUrl = `https://github.com/${repo}/releases/download/${rawTag}/${encodeURIComponent(ghAssetName)}`;
     if (settings.autoUpdateApp !== false || interactive) {
-      const destPath = path.join(updatesDir, setupName);
+      const destPath = path.join(updatesDir, ghAssetName);
       let alreadyVerified = false;
       if (fs.existsSync(destPath)) {
         if (!expectedSha256 || (await computeFileSha256(destPath)).toLowerCase() === expectedSha256.toLowerCase()) {

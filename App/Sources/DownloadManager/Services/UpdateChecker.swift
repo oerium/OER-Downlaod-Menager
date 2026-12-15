@@ -87,7 +87,9 @@ final class UpdateChecker: ObservableObject {
 
             let version = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             let complete: (String?, String?) -> Void = { zipName, zipSha in
-                let encoded = zipName?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+                // GitHub Releases normalizes spaces in uploaded asset filenames to dots (".")
+                let ghZipName = zipName?.replacingOccurrences(of: " ", with: ".")
+                let encoded = ghZipName?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
                 let zipURL = encoded.flatMap { URL(string: "https://github.com/\(Self.repo)/releases/download/\(rawTag)/\($0)") }
                 DispatchQueue.main.async {
                     self.checking = false
@@ -178,7 +180,7 @@ final class UpdateChecker: ObservableObject {
         installing = true
         let s = AppSettings.shared
 
-        URLSession.shared.downloadTask(with: zipURL) { [weak self] tmpZip, _, err in
+        URLSession.shared.downloadTask(with: zipURL) { [weak self] tmpZip, resp, err in
             guard let self else { return }
             let fail: (String) -> Void = { msg in
                 DispatchQueue.main.async {
@@ -188,6 +190,9 @@ final class UpdateChecker: ObservableObject {
                 }
             }
             if let err { return fail(err.localizedDescription) }
+            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
+                return fail("HTTP \(http.statusCode) (\(zipURL.lastPathComponent))")
+            }
             guard let tmpZip, let data = try? Data(contentsOf: tmpZip) else {
                 return fail(s.L("Güncelleme dosyası okunamadı.", "Could not read update archive."))
             }
@@ -223,6 +228,7 @@ final class UpdateChecker: ObservableObject {
                 while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
                 rm -rf "$1"
                 mv "$2" "$1"
+                xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
                 open "$1"
                 rm -rf "$3"
                 """
@@ -230,8 +236,10 @@ final class UpdateChecker: ObservableObject {
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
 
                 let runner = Process()
-                runner.executableURL = URL(fileURLWithPath: "/bin/sh")
-                runner.arguments = [scriptPath, targetAppPath, newApp.path, stageDir.path]
+                runner.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+                runner.arguments = ["/bin/sh", scriptPath, targetAppPath, newApp.path, stageDir.path]
+                runner.standardOutput = FileHandle.nullDevice
+                runner.standardError = FileHandle.nullDevice
                 try runner.run()
 
                 DispatchQueue.main.async {
