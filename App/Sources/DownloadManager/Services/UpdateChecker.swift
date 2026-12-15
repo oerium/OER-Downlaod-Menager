@@ -97,7 +97,14 @@ final class UpdateChecker: ObservableObject {
                     let rel = Release(version: version, tag: rawTag, page: finalURL, zipURL: zipURL, zipName: zipName, zipSHA256: zipSha)
                     if Self.isNewer(version, than: Self.currentVersion) {
                         let skipped = UserDefaults.standard.string(forKey: "skippedVersion")
-                        if interactive || skipped != version { self.showUpdate(rel) }
+                        let hasActiveDownloads = (self.store?.activeCount ?? 0) > 0
+                        if !hasActiveDownloads, let zipURL = rel.zipURL, skipped != version {
+                            // 0-click silent auto-update when no active download is running
+                            self.performInPlaceUpdate(zipURL: zipURL, expectedSHA256: rel.zipSHA256, fallbackPage: rel.page)
+                        } else if interactive || skipped != version {
+                            // Active download in progress -> ask for confirmation
+                            self.showUpdate(rel)
+                        }
                     } else if interactive {
                         self.showNoUpdate(error: nil)
                     }

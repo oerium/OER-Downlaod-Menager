@@ -800,10 +800,25 @@ async function checkForUpdates(interactive = false) {
         error: ''
       };
       broadcastState(true);
-      notifyUser(
-        tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
-        tr ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenip yeniden başlar.' : 'Update ready. Click to auto-update and relaunch.'
-      );
+
+      const activeNow = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length;
+      if (activeNow === 0 && settings.autoUpdateApp !== false) {
+        // 0-click silent auto-update when no active download is running
+        notifyUser(
+          tr ? `OER Download Manager v${latest} Kuruluyor` : `Installing OER Download Manager v${latest}`,
+          tr ? 'Güncelleme doğrulandı; uygulama şimdi otomatik güncellenip yeniden başlayacak.' : 'Update verified; auto-updating and relaunching now.'
+        );
+        setTimeout(() => {
+          const stillIdle = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length === 0;
+          if (stillIdle) installReadyUpdateAndQuit();
+        }, 3000);
+      } else {
+        // Active download in progress -> ask user confirmation via banner
+        notifyUser(
+          tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
+          tr ? 'Aktif indirme sürüyor. Güncellemek için uygulamadaki onay butonuna tıklayın.' : 'Active download running. Click the button in the app to update.'
+        );
+      }
       return updateState;
     }
 
