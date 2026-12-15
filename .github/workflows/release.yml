@@ -18,6 +18,7 @@ jobs:
   build-macos:
     name: macOS Universal (.dmg + .zip)
     runs-on: macos-15
+    continue-on-error: true
     steps:
       - name: Kaynak kodunu al
         uses: actions/checkout@v6
@@ -96,6 +97,7 @@ jobs:
   publish-release:
     name: Birleşik GitHub Release Yayınla
     needs: [build-macos, build-windows]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Sürüm bilgisi
@@ -110,9 +112,10 @@ jobs:
             echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: macOS ve Windows paketlerini indir
+      - name: Mevcut derleme paketlerini indir
         uses: actions/download-artifact@v7
         with:
+          pattern: '*-release'
           path: release-assets
           merge-multiple: true
 
@@ -120,6 +123,7 @@ jobs:
         run: |
           cd release-assets
           sha256sum * > SHA256SUMS.txt
+          ls -lh
 
       - name: Tek GitHub Release üzerinde macOS + Windows yayınla (Ücretsiz)
         uses: softprops/action-gh-release@v2
