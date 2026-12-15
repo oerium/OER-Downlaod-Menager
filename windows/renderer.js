@@ -368,17 +368,23 @@ function renderSystemBanners(state, lang) {
   const upd = state.update || {};
   const updEl = document.getElementById('updateBanner');
   const updBtn = document.getElementById('installUpdateNowBtn');
-  if (!updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready')) {
+  if (!updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready' || upd.status === 'installing')) {
     updEl.hidden = false;
     if (upd.status === 'downloading') {
       document.getElementById('updateBannerText').textContent = tr
         ? `Yeni sürüm v${upd.latestVersion} arka planda indiriliyor (${upd.progress || 0}%)…`
         : `Downloading update v${upd.latestVersion} in background (${upd.progress || 0}%)…`;
       updBtn.hidden = true;
+    } else if (upd.status === 'installing') {
+      document.getElementById('updateBannerText').textContent = tr
+        ? `OER Download Manager v${upd.latestVersion} kuruluyor, uygulama kapanıp yeniden açılacak…`
+        : `Installing OER Download Manager v${upd.latestVersion}, restarting shortly…`;
+      updBtn.hidden = true;
     } else {
       document.getElementById('updateBannerText').textContent = tr
         ? `✓ OER Download Manager v${upd.latestVersion} arka planda indirildi ve SHA-256 doğrulandı.`
         : `✓ OER Download Manager v${upd.latestVersion} downloaded & SHA-256 verified.`;
+      updBtn.disabled = false;
       updBtn.hidden = false;
     }
   } else {
@@ -845,7 +851,10 @@ document.getElementById('browserCardsList').addEventListener('click', (e) => {
   openBrowserWizard(btn.getAttribute('data-wiz-browser'));
 });
 document.getElementById('tbWizardBtn').addEventListener('click', () => openBrowserWizard());
-document.getElementById('installUpdateNowBtn').addEventListener('click', () => window.oer.installReadyUpdate());
+document.getElementById('installUpdateNowBtn').addEventListener('click', (e) => {
+  e.currentTarget.disabled = true;
+  window.oer.installReadyUpdate();
+});
 document.getElementById('dismissUpdateBtn').addEventListener('click', () => {
   updateBannerDismissed = true;
   document.getElementById('updateBanner').hidden = true;

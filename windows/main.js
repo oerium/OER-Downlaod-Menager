@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Notification, clipboard } = require('electron');
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -689,11 +690,114 @@ async function downloadUpdateAsset(url, destPath) {
   return destPath;
 }
 
+let lastNotifiedUpdateVersion = '';
+
+function getUpdateAttemptFile() {
+  return path.join(appDataDir, 'update-attempt.json');
+}
+
+function readUpdateAttempt() {
+  try {
+    return JSON.parse(fs.readFileSync(getUpdateAttemptFile(), 'utf8'));
+  } catch {
+    return { version: '', attempts: 0, timestamp: 0 };
+  }
+}
+
+function recordUpdateAttempt(version) {
+  const prev = readUpdateAttempt();
+  const recent = prev.version === version && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+  const next = {
+    version,
+    attempts: recent ? (prev.attempts || 0) + 1 : 1,
+    timestamp: Date.now()
+  };
+  try { fs.writeFileSync(getUpdateAttemptFile(), JSON.stringify(next), 'utf8'); } catch {}
+  return next;
+}
+
+function shouldSkipAutoInstallLoop(version) {
+  const prev = readUpdateAttempt();
+  return prev.version === version && (prev.attempts || 0) >= 2 && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+}
+
+function buildWindowsUpdaterScript({ isPortable }) {
+  if (isPortable) {
+    return [
+      '$ErrorActionPreference = "SilentlyContinue"',
+      '$waitPid = [int]$env:OER_WAIT_PID',
+      '$installer = $env:OER_INSTALLER',
+      '$appExe = $env:OER_APP_EXE',
+      'for ($i = 0; $i -lt 50; $i++) {',
+      '  if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }',
+      '  Start-Sleep -Milliseconds 300',
+      '}',
+      'Start-Sleep -Milliseconds 600',
+      'for ($j = 0; $j -lt 12; $j++) {',
+      '  try {',
+      '    Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop',
+      '    break',
+      '  } catch {',
+      '    Start-Sleep -Milliseconds 500',
+      '  }',
+      '}',
+      'if (Test-Path -LiteralPath $appExe) {',
+      '  Start-Process -FilePath $appExe',
+      '}',
+      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
+    ].join('\r\n');
+  }
+  return [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '$waitPid = [int]$env:OER_WAIT_PID',
+    '$procName = $env:OER_PROC_NAME',
+    '$installer = $env:OER_INSTALLER',
+    '$appExe = $env:OER_APP_EXE',
+    '$installDir = $env:OER_INSTALL_DIR',
+    'for ($i = 0; $i -lt 50; $i++) {',
+    '  if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }',
+    '  Start-Sleep -Milliseconds 300',
+    '}',
+    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 700',
+    '$needsAdmin = $false',
+    'try {',
+    '  $probe = Join-Path $installDir ".oer-write-test"',
+    '  [IO.File]::WriteAllText($probe, "ok")',
+    '  Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue',
+    '} catch {',
+    '  $needsAdmin = $true',
+    '}',
+    'if ($needsAdmin) {',
+    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '} else {',
+    '  $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
+    '  if ($null -eq $p -or $p.ExitCode -ne 0) {',
+    '    Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '  }',
+    '}',
+    'Start-Sleep -Milliseconds 800',
+    'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) {',
+    '  if (Test-Path -LiteralPath $appExe) {',
+    '    Start-Process -FilePath $appExe',
+    '  }',
+    '}',
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
+  ].join('\r\n');
+}
+
 function installReadyUpdateAndQuit() {
+  if (updateState.status === 'installing') return { ok: true };
   if (!updateState.installerPath || !fs.existsSync(updateState.installerPath)) {
+    updateState = { ...updateState, status: 'idle', error: '' };
+    broadcastState(true);
     if (updateState.releaseUrl) shell.openExternal(updateState.releaseUrl);
     return { ok: false };
   }
+  updateState = { ...updateState, status: 'installing', error: '' };
+  broadcastState(true);
+  recordUpdateAttempt(updateState.latestVersion || '');
+
   const installer = updateState.installerPath;
   const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
   const exePath = portableTarget || process.execPath;
@@ -702,11 +806,11 @@ function installReadyUpdateAndQuit() {
   const isPortable = Boolean(portableTarget);
 
   try {
-    const psCmd = isPortable
-      ? '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Start-Sleep -Milliseconds 800; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
-      : '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Get-Process -Name $env:OER_PROC_NAME -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900; $r = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList @("/S", ("/D=" + $env:OER_INSTALL_DIR)) -Wait -PassThru; if ($r.ExitCode -ne 0) { Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Verb RunAs -Wait -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
-
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
+    const scriptPath = path.join(os.tmpdir(), `oer-dm-update-${Date.now()}.ps1`);
+    fs.writeFileSync(scriptPath, buildWindowsUpdaterScript({ isPortable }), 'utf8');
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath
+    ], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
@@ -724,13 +828,19 @@ function installReadyUpdateAndQuit() {
     shell.openPath(installer);
   }
   isQuitting = true;
+  if (clipboardTimer) clearInterval(clipboardTimer);
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (bridgeServer) { try { bridgeServer.close(); } catch {} }
-  setTimeout(() => app.exit(0), 250);
+  if (tray) { try { tray.destroy(); } catch {} tray = null; }
+  for (const w of BrowserWindow.getAllWindows()) {
+    try { w.destroy(); } catch {}
+  }
+  setTimeout(() => app.exit(0), 150);
   return { ok: true };
 }
 
 async function checkForUpdates(interactive = false) {
-  if (updateState.status === 'downloading') return updateState;
+  if (['checking', 'downloading', 'installing'].includes(updateState.status)) return updateState;
   const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
   const tr = settings.lang !== 'en';
   const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
@@ -816,21 +926,24 @@ async function checkForUpdates(interactive = false) {
       broadcastState(true);
 
       const activeNow = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length;
-      if (activeNow === 0 && settings.autoUpdateApp !== false) {
-        // 0-click silent auto-update when no active download is running
-        notifyUser(
-          tr ? `OER Download Manager v${latest} Kuruluyor` : `Installing OER Download Manager v${latest}`,
-          tr ? 'Güncelleme doğrulandı; uygulama şimdi otomatik güncellenip yeniden başlayacak.' : 'Update verified; auto-updating and relaunching now.'
-        );
+      const skipAutoLoop = shouldSkipAutoInstallLoop(latest);
+      if (activeNow === 0 && (interactive || (settings.autoUpdateApp !== false && !skipAutoLoop))) {
+        if (lastNotifiedUpdateVersion !== latest) {
+          lastNotifiedUpdateVersion = latest;
+          notifyUser(
+            tr ? `OER Download Manager v${latest} Kuruluyor` : `Installing OER Download Manager v${latest}`,
+            tr ? 'Güncelleme doğrulandı; uygulama kapatılıp yeni sürümle açılacak.' : 'Update verified; closing and relaunching with the new version.'
+          );
+        }
         setTimeout(() => {
           const stillIdle = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length === 0;
           if (stillIdle) installReadyUpdateAndQuit();
-        }, 3000);
-      } else {
-        // Active download in progress -> ask user confirmation via banner
+        }, 1200);
+      } else if (lastNotifiedUpdateVersion !== latest) {
+        lastNotifiedUpdateVersion = latest;
         notifyUser(
           tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
-          tr ? 'Aktif indirme sürüyor. Güncellemek için uygulamadaki onay butonuna tıklayın.' : 'Active download running. Click the button in the app to update.'
+          tr ? 'Güncelleme hazır. Kurmak için uygulamadaki güncelle butonuna tıklayın.' : 'Update ready. Click update in the app to install.'
         );
       }
       return updateState;
@@ -840,9 +953,9 @@ async function checkForUpdates(interactive = false) {
     broadcastState(true);
     return updateState;
   } catch (err) {
-    updateState = { ...updateState, status: 'error', error: err.message || String(err) };
+    updateState = { ...updateState, status: 'idle', error: err.message || String(err) };
     broadcastState(true);
-    if (interactive) {
+    if (interactive && mainWindow && !mainWindow.isDestroyed()) {
       await dialog.showMessageBox(mainWindow, {
         type: 'warning',
         title: tr ? 'Güncelleme Hatası' : 'Update Check Failed',
@@ -1038,6 +1151,9 @@ if (!gotLock) {
 } else {
   app.on('second-instance', showMainWindow);
   app.whenReady().then(() => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.okanerdagi.oer-download-manager');
+    }
     createMainWindow();
     createTray();
     startBridgeServer();

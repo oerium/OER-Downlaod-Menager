@@ -102,7 +102,7 @@ final class UpdateChecker: ObservableObject {
                         let hasActiveDownloads = (self.store?.activeCount ?? 0) > 0
                         if !hasActiveDownloads, let zipURL = rel.zipURL, skipped != version {
                             // 0-click silent auto-update when no active download is running
-                            self.performInPlaceUpdate(zipURL: zipURL, expectedSHA256: rel.zipSHA256, fallbackPage: rel.page)
+                            self.performInPlaceUpdate(zipURL: zipURL, expectedSHA256: rel.zipSHA256, fallbackPage: rel.page, interactive: interactive)
                         } else if interactive || skipped != version {
                             // Active download in progress -> ask for confirmation
                             self.showUpdate(rel)
@@ -164,7 +164,7 @@ final class UpdateChecker: ObservableObject {
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             if let zipURL = r.zipURL {
-                performInPlaceUpdate(zipURL: zipURL, expectedSHA256: r.zipSHA256, fallbackPage: r.page)
+                performInPlaceUpdate(zipURL: zipURL, expectedSHA256: r.zipSHA256, fallbackPage: r.page, interactive: true)
             } else {
                 NSWorkspace.shared.open(r.page)
             }
@@ -175,7 +175,7 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
-    private func performInPlaceUpdate(zipURL: URL, expectedSHA256: String?, fallbackPage: URL) {
+    private func performInPlaceUpdate(zipURL: URL, expectedSHA256: String?, fallbackPage: URL, interactive: Bool = false) {
         guard !installing else { return }
         installing = true
         let s = AppSettings.shared
@@ -186,7 +186,9 @@ final class UpdateChecker: ObservableObject {
                 DispatchQueue.main.async {
                     self.installing = false
                     self.lastError = msg
-                    self.showNoUpdate(error: msg)
+                    if interactive {
+                        self.showNoUpdate(error: msg)
+                    }
                 }
             }
             if let err { return fail(err.localizedDescription) }
