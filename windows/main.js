@@ -27,6 +27,62 @@ const CAPTURE_GROUPS = {
   media: ['mp4', 'mkv', 'webm', 'mov', 'avi', 'mp3', 'm4a', 'flac', 'wav']
 };
 
+const BROWSER_DEFS = [
+  {
+    id: 'chrome',
+    name: 'Google Chrome',
+    extensionsUrl: 'chrome://extensions',
+    isChromium: true,
+    exeCandidates: [
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ]
+  },
+  {
+    id: 'edge',
+    name: 'Microsoft Edge',
+    extensionsUrl: 'edge://extensions',
+    isChromium: true,
+    exeCandidates: [
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    ]
+  },
+  {
+    id: 'brave',
+    name: 'Brave',
+    extensionsUrl: 'brave://extensions',
+    isChromium: true,
+    exeCandidates: [
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+    ]
+  },
+  {
+    id: 'opera',
+    name: 'Opera',
+    extensionsUrl: 'opera://extensions',
+    isChromium: true,
+    exeCandidates: [
+      path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'Opera', 'opera.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'Programs', 'Opera GX', 'opera.exe'),
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Opera', 'opera.exe')
+    ]
+  },
+  {
+    id: 'firefox',
+    name: 'Firefox',
+    extensionsUrl: 'about:debugging#/runtime/this-firefox',
+    isChromium: false,
+    exeCandidates: [
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Mozilla Firefox', 'firefox.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Mozilla Firefox', 'firefox.exe')
+    ]
+  }
+];
+
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
@@ -34,14 +90,42 @@ let bridgeRunning = false;
 let bridgeServer = null;
 let lastClipboardText = '';
 let clipboardTimer = null;
+let updateCheckTimer = null;
+
+// Live browser extension connection tracking (macOS ServerController parity)
+const extensionConnections = {};
+const extensionVersions = {};
+
+// Live background tool bootstrap state
+let bootstrapState = {
+  active: false,
+  currentTool: '',
+  progress: 0,
+  doneCount: 0,
+  totalCount: 0,
+  error: ''
+};
+
+// Seamless background auto-update state
+let updateState = {
+  status: 'idle', // idle | checking | downloading | ready | upToDate | error
+  latestVersion: '',
+  notes: '',
+  installerPath: '',
+  releaseUrl: '',
+  progress: 0,
+  error: ''
+};
 
 const appDataDir = path.join(app.getPath('appData'), 'OER Download Manager');
 const binDir = path.join(appDataDir, 'bin');
+const updatesDir = path.join(appDataDir, 'updates');
 const settingsPath = path.join(appDataDir, 'settings.json');
 const historyPath = path.join(appDataDir, 'downloads.json');
 
 fs.mkdirSync(appDataDir, { recursive: true });
 fs.mkdirSync(binDir, { recursive: true });
+fs.mkdirSync(updatesDir, { recursive: true });
 
 const defaultSettings = {
   lang: 'tr',
@@ -65,7 +149,10 @@ const defaultSettings = {
   customExtensions: '',
   browserOnlySites: [],
   githubUpdateRepo: DEFAULT_REPO,
-  checkForUpdates: true
+  checkForUpdates: true,
+  autoUpdateApp: true,
+  autoUpdateYtDlp: true,
+  onboardingDone: false
 };
 
 let settings = { ...defaultSettings };
@@ -92,6 +179,116 @@ function getCaptureExtensions() {
   return Array.from(set);
 }
 
+// ---------- Browser Integration (macOS BrowserIntegration.swift parity) ----------
+function getBundledExtensionDir() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'ChromeExtension')
+    : path.join(__dirname, '..', 'Extension');
+}
+
+function getPluginsRoot() {
+  return path.join(settings.downloadDir, 'Browser Plugins');
+}
+
+function getBrowserPluginDir(browserId) {
+  const def = BROWSER_DEFS.find((b) => b.id === browserId);
+  const folderName = def ? def.name : 'Chrome';
+  return path.join(getPluginsRoot(), folderName);
+}
+
+function copyDirRecursive(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dst, entry.name);
+    if (entry.isDirectory()) copyDirRecursive(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+function readManifestVersion(dir) {
+  try {
+    const p = path.join(dir, 'manifest.json');
+    if (!fs.existsSync(p)) return '';
+    return JSON.parse(fs.readFileSync(p, 'utf8')).version || '';
+  } catch {
+    return '';
+  }
+}
+
+function prepareBrowserFiles(browserId) {
+  const bundled = getBundledExtensionDir();
+  const target = getBrowserPluginDir(browserId);
+  if (fs.existsSync(bundled)) {
+    copyDirRecursive(bundled, target);
+  } else {
+    fs.mkdirSync(target, { recursive: true });
+  }
+  const def = BROWSER_DEFS.find((b) => b.id === browserId);
+  try {
+    fs.writeFileSync(
+      path.join(target, 'README.txt'),
+      `OER Download Manager — ${def ? def.name : browserId} Extension\r\n\r\n1. Open ${def ? def.extensionsUrl : 'chrome://extensions'}\r\n2. Turn on Developer mode\r\n3. Click "Load unpacked" and select this folder.\r\n`,
+      'utf8'
+    );
+  } catch {}
+  return target;
+}
+
+function refreshOutdatedPluginFolders() {
+  const bundledVer = readManifestVersion(getBundledExtensionDir()) || EXT_VERSION;
+  for (const b of BROWSER_DEFS) {
+    const dir = getBrowserPluginDir(b.id);
+    const curVer = readManifestVersion(dir);
+    if (curVer && curVer !== bundledVer) {
+      try { prepareBrowserFiles(b.id); } catch {}
+    }
+  }
+}
+
+function getBrowsersStatus() {
+  const bundledVer = readManifestVersion(getBundledExtensionDir()) || EXT_VERSION;
+  const now = Date.now();
+  return BROWSER_DEFS.map((b) => {
+    const exePath = b.exeCandidates.find((p) => p && fs.existsSync(p)) || '';
+    const pluginDir = getBrowserPluginDir(b.id);
+    const preparedVer = readManifestVersion(pluginDir);
+    const lastSeen = extensionConnections[b.id] || 0;
+    const connected = lastSeen > 0 && (now - lastSeen) < 120000;
+    const extVer = extensionVersions[b.id] || '';
+    return {
+      id: b.id,
+      name: b.name,
+      extensionsUrl: b.extensionsUrl,
+      isChromium: b.isChromium,
+      installed: !!exePath,
+      exePath,
+      pluginDir,
+      prepared: !!preparedVer,
+      upToDate: preparedVer === bundledVer,
+      bundledVersion: bundledVer,
+      connected,
+      extensionVersion: extVer,
+      outdated: connected && !!extVer && extVer !== bundledVer
+    };
+  });
+}
+
+function openBrowserExtensionsPage(browserId) {
+  const def = BROWSER_DEFS.find((b) => b.id === browserId);
+  if (!def) return { ok: false, error: 'Unknown browser' };
+  const exePath = def.exeCandidates.find((p) => p && fs.existsSync(p));
+  if (exePath) {
+    try {
+      const child = spawn(exePath, [def.extensionsUrl], { detached: true, stdio: 'ignore', windowsHide: false });
+      child.unref();
+      return { ok: true, opened: true };
+    } catch {}
+  }
+  clipboard.writeText(def.extensionsUrl);
+  return { ok: true, opened: false, copiedUrl: def.extensionsUrl };
+}
+
 const extraBinDirs = app.isPackaged ? [path.join(process.resourcesPath, 'bin')] : [];
 const toolManager = new ToolManager(binDir, extraBinDirs);
 
@@ -115,6 +312,9 @@ function getPublicState() {
     bridgeRunning,
     bridgePort: BRIDGE_PORT,
     tools,
+    bootstrap: bootstrapState,
+    update: updateState,
+    browsers: getBrowsersStatus(),
     ytdlpPath: tools.ytdlp,
     ffmpegPath: tools.ffmpeg,
     denoPath: tools.deno,
@@ -147,28 +347,67 @@ function broadcastState(immediate = false) {
   }, 250);
 }
 
+// ---------- Automatic Background Tool Bootstrapper (yt-dlp + ffmpeg + deno + gallery-dl) ----------
+async function autoBootstrapTools() {
+  if (bootstrapState.active) return;
+  const required = ['yt-dlp', 'ffmpeg', 'deno', 'gallery-dl'];
+  const missing = required.filter((t) => !toolManager.findBinary(t));
+
+  // Also check if yt-dlp is older than 7 days for auto-update
+  const ytdlpPath = toolManager.findBinary('yt-dlp');
+  if (ytdlpPath && settings.autoUpdateYtDlp !== false) {
+    try {
+      const ageDays = (Date.now() - fs.statSync(ytdlpPath).mtimeMs) / (1000 * 60 * 60 * 24);
+      if (ageDays > 7 && !missing.includes('yt-dlp')) {
+        missing.push('yt-dlp');
+      }
+    } catch {}
+  }
+
+  if (!missing.length) return;
+
+  bootstrapState = {
+    active: true,
+    currentTool: missing[0],
+    progress: 0,
+    doneCount: 0,
+    totalCount: missing.length,
+    error: ''
+  };
+  broadcastState(true);
+
+  for (let i = 0; i < missing.length; i += 1) {
+    const tool = missing[i];
+    bootstrapState.currentTool = tool;
+    bootstrapState.progress = 0;
+    bootstrapState.doneCount = i;
+    broadcastState(true);
+    try {
+      await toolManager.installTool(tool, (pct) => {
+        bootstrapState.progress = pct;
+        broadcastState(false);
+      });
+    } catch (err) {
+      bootstrapState.error = `${tool}: ${err.message}`;
+    }
+  }
+
+  bootstrapState = {
+    active: false,
+    currentTool: '',
+    progress: 100,
+    doneCount: missing.length,
+    totalCount: missing.length,
+    error: ''
+  };
+  broadcastState(true);
+}
+
 async function handleDownloadCompleted(item) {
   const tr = settings.lang !== 'en';
   if (settings.notifyOnComplete !== false) {
     notifyUser(tr ? 'İndirme Tamamlandı' : 'Download Complete', item.name);
   }
-
-  if (item.isAppUpdate && item.filePath && fs.existsSync(item.filePath)) {
-    if (item.expectedSha256) {
-      const actual = await computeFileSha256(item.filePath);
-      if (actual.toLowerCase() !== item.expectedSha256.toLowerCase()) {
-        item.state = 'failed';
-        item.error = tr
-          ? 'Güncelleme SHA-256 doğrulaması başarısız oldu! Dosya güvenlik nedeniyle engellendi.'
-          : 'Update SHA-256 verification failed! File blocked for security.';
-        broadcastState(true);
-        return;
-      }
-    }
-    promptInstallUpdate(item.filePath);
-    return;
-  }
-
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('download-completed', item);
   }
@@ -227,7 +466,7 @@ function showCompletionPopup(item) {
   }).catch(() => {});
 }
 
-// ---------- Clipboard Watcher (macOS ClipboardWatcher parity) ----------
+// ---------- Clipboard Watcher ----------
 function startClipboardWatcher() {
   if (clipboardTimer) clearInterval(clipboardTimer);
   try { lastClipboardText = clipboard.readText().trim(); } catch {}
@@ -248,7 +487,21 @@ function startClipboardWatcher() {
   }, 1400);
 }
 
-// ---------- Localhost HTTP Bridge (port 48219, full macOS parity) ----------
+// ---------- Localhost HTTP Bridge (port 48219) ----------
+function noteBrowserPing(req, parsed) {
+  const hdrBrowser = String(req.headers['x-oer-extension'] || '').toLowerCase();
+  const qBrowser = String(parsed.searchParams.get('browser') || '').toLowerCase();
+  const browser = ['chrome', 'edge', 'brave', 'opera', 'firefox'].includes(hdrBrowser)
+    ? hdrBrowser
+    : (['chrome', 'edge', 'brave', 'opera', 'firefox'].includes(qBrowser) ? qBrowser : '');
+  if (!browser) return;
+  const wasConnected = !!extensionConnections[browser];
+  extensionConnections[browser] = Date.now();
+  const ver = String(req.headers['x-oer-extension-version'] || '');
+  if (ver) extensionVersions[browser] = ver;
+  if (!wasConnected) broadcastState(true);
+}
+
 function startBridgeServer() {
   bridgeServer = http.createServer((req, res) => {
     const origin = req.headers.origin || '*';
@@ -264,6 +517,7 @@ function startBridgeServer() {
     }
 
     const parsed = new URL(req.url, `http://127.0.0.1:${BRIDGE_PORT}`);
+    noteBrowserPing(req, parsed);
 
     if (req.method === 'GET' && parsed.pathname === '/ping') {
       const state = getPublicState();
@@ -363,11 +617,7 @@ function registerWindowsNativeHost() {
     fs.mkdirSync(hostDir, { recursive: true });
     const batPath = path.join(hostDir, 'oer-native-host.cmd');
     const exePath = process.execPath;
-    fs.writeFileSync(
-      batPath,
-      `@echo off\r\nstart "" "${exePath}" --background\r\n`,
-      'utf8'
-    );
+    fs.writeFileSync(batPath, `@echo off\r\nstart "" "${exePath}" --background\r\n`, 'utf8');
     const manifestPath = path.join(hostDir, `${NATIVE_HOST_NAME}.json`);
     const manifest = {
       name: NATIVE_HOST_NAME,
@@ -389,7 +639,7 @@ function registerWindowsNativeHost() {
   } catch {}
 }
 
-// ---------- SHA-256 Verified GitHub Releases Auto-Updater ----------
+// ---------- Seamless SHA-256 Verified Background Auto-Updater ----------
 function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -411,24 +661,59 @@ function isNewerVersion(a, b) {
   return false;
 }
 
-async function promptInstallUpdate(installerPath) {
-  const tr = settings.lang !== 'en';
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: tr ? 'Güncelleme İndirildi (SHA-256 Doğrulandı)' : 'Update Downloaded (SHA-256 Verified)',
-    message: tr ? 'Yeni sürüm kurulumu hazır' : 'New version installer is ready',
-    detail: tr
-      ? 'Kurulum dosyası SHA-256 ile doğrulandı. Şimdi çalıştırıp OER Download Manager uygulamasını güncelleyebilirsiniz.'
-      : 'The installer was verified with SHA-256. Launch it now to update OER Download Manager.',
-    buttons: [tr ? 'Kurulumu Başlat' : 'Run Installer', tr ? 'Klasörde Göster' : 'Show in Folder', tr ? 'Sonra' : 'Later']
+async function downloadUpdateAsset(url, destPath) {
+  const tmp = `${destPath}.part`;
+  const { res } = await httpRequest(url, { timeoutMs: 60000 });
+  if (res.statusCode >= 400) {
+    res.resume();
+    throw new Error(`HTTP ${res.statusCode}`);
+  }
+  const total = parseInt(res.headers['content-length'] || '0', 10) || 0;
+  let received = 0;
+  await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(tmp);
+    res.on('data', (chunk) => {
+      received += chunk.length;
+      if (total > 0) {
+        updateState.progress = Math.round((received / total) * 100);
+        broadcastState(false);
+      }
+    });
+    res.on('error', reject);
+    out.on('error', reject);
+    out.on('finish', resolve);
+    res.pipe(out);
   });
-  if (response === 0) shell.openPath(installerPath);
-  else if (response === 1) shell.showItemInFolder(installerPath);
+  if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+  fs.renameSync(tmp, destPath);
+  return destPath;
+}
+
+function installReadyUpdateAndQuit() {
+  if (!updateState.installerPath || !fs.existsSync(updateState.installerPath)) {
+    if (updateState.releaseUrl) shell.openExternal(updateState.releaseUrl);
+    return { ok: false };
+  }
+  const installer = updateState.installerPath;
+  try {
+    const child = spawn(installer, ['/S'], { detached: true, stdio: 'ignore', windowsHide: false });
+    child.unref();
+  } catch {
+    shell.openPath(installer);
+  }
+  isQuitting = true;
+  setTimeout(() => app.quit(), 400);
+  return { ok: true };
 }
 
 async function checkForUpdates(interactive = false) {
+  if (updateState.status === 'downloading') return updateState;
   const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
   const tr = settings.lang !== 'en';
+
+  updateState = { ...updateState, status: 'checking', error: '' };
+  broadcastState(true);
+
   try {
     const { res } = await httpRequest(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' }
@@ -444,6 +729,20 @@ async function checkForUpdates(interactive = false) {
     const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name || ''))
       || assets.find((a) => /\.exe$/i.test(a.name || ''));
     const shaAsset = assets.find((a) => /SHA256SUMS\.txt$/i.test(a.name || ''));
+
+    if (!latest || !isNewerVersion(latest, current)) {
+      updateState = { status: 'upToDate', latestVersion: current, notes: '', installerPath: '', releaseUrl: '', progress: 100, error: '' };
+      broadcastState(true);
+      if (interactive) {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: tr ? 'Güncel' : 'Up to Date',
+          message: tr ? 'Uygulamanız güncel' : "You're up to date",
+          detail: tr ? `OER Download Manager v${current} en güncel sürümdür.` : `OER Download Manager v${current} is the latest version.`
+        });
+      }
+      return updateState;
+    }
 
     let expectedSha256 = '';
     if (setupAsset && shaAsset && shaAsset.browser_download_url) {
@@ -461,46 +760,52 @@ async function checkForUpdates(interactive = false) {
       } catch {}
     }
 
-    if (latest && isNewerVersion(latest, current)) {
-      const { response } = await dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: tr ? 'Yeni Güncelleme Mevcut' : 'Update Available',
-        message: tr
-          ? `OER Download Manager v${latest} sürümü hazır`
-          : `OER Download Manager v${latest} is available`,
-        detail: (tr ? `Mevcut sürümünüz: v${current}\n\n` : `Current version: v${current}\n\n`)
-          + String(data.body || '').slice(0, 500),
-        buttons: [
-          setupAsset ? (tr ? 'Güncellemeyi İndir (.exe)' : 'Download Update (.exe)') : (tr ? 'Sürüm Sayfasını Aç' : 'Open Release Page'),
-          tr ? 'Sonra' : 'Later'
-        ]
-      });
-      if (response === 0) {
-        if (setupAsset && setupAsset.browser_download_url) {
-          showMainWindow();
-          engine.addDownload({
-            url: setupAsset.browser_download_url,
-            filename: setupAsset.name,
-            kind: 'file',
-            isAppUpdate: true,
-            expectedSha256,
-            forceStart: true
-          });
-        } else {
-          shell.openExternal(data.html_url || `https://github.com/${repo}/releases/latest`);
+    const releaseUrl = data.html_url || `https://github.com/${repo}/releases/latest`;
+    if (setupAsset && setupAsset.browser_download_url && (settings.autoUpdateApp !== false || interactive)) {
+      const destPath = path.join(updatesDir, setupAsset.name);
+      let alreadyVerified = false;
+      if (fs.existsSync(destPath)) {
+        if (!expectedSha256 || (await computeFileSha256(destPath)).toLowerCase() === expectedSha256.toLowerCase()) {
+          alreadyVerified = true;
         }
       }
-    } else if (interactive) {
-      await dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: tr ? 'Güncel' : 'Up to Date',
-        message: tr ? 'Uygulamanız güncel' : "You're up to date",
-        detail: tr
-          ? `OER Download Manager v${current} en güncel sürümdür.`
-          : `OER Download Manager v${current} is the latest version.`
-      });
+
+      if (!alreadyVerified) {
+        updateState = { status: 'downloading', latestVersion: latest, notes: String(data.body || ''), installerPath: '', releaseUrl, progress: 0, error: '' };
+        broadcastState(true);
+        await downloadUpdateAsset(setupAsset.browser_download_url, destPath);
+        if (expectedSha256) {
+          const actual = await computeFileSha256(destPath);
+          if (actual.toLowerCase() !== expectedSha256.toLowerCase()) {
+            try { fs.unlinkSync(destPath); } catch {}
+            throw new Error(tr ? 'SHA-256 doğrulaması başarısız oldu.' : 'SHA-256 verification failed.');
+          }
+        }
+      }
+
+      updateState = {
+        status: 'ready',
+        latestVersion: latest,
+        notes: String(data.body || '').slice(0, 600),
+        installerPath: destPath,
+        releaseUrl,
+        progress: 100,
+        error: ''
+      };
+      broadcastState(true);
+      notifyUser(
+        tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
+        tr ? 'Güncelleme arka planda indirildi ve doğrulandı. Kurmak için uygulamaya tıklayın.' : 'Update downloaded & verified. Click the app to install.'
+      );
+      return updateState;
     }
+
+    updateState = { status: 'ready', latestVersion: latest, notes: String(data.body || ''), installerPath: '', releaseUrl, progress: 0, error: '' };
+    broadcastState(true);
+    return updateState;
   } catch (err) {
+    updateState = { ...updateState, status: 'error', error: err.message || String(err) };
+    broadcastState(true);
     if (interactive) {
       await dialog.showMessageBox(mainWindow, {
         type: 'warning',
@@ -509,28 +814,8 @@ async function checkForUpdates(interactive = false) {
         detail: err.message || String(err)
       });
     }
+    return updateState;
   }
-}
-
-function copyDirRecursive(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, entry.name);
-    const d = path.join(dst, entry.name);
-    if (entry.isDirectory()) copyDirRecursive(s, d);
-    else fs.copyFileSync(s, d);
-  }
-}
-
-function openExtensionFolder() {
-  const bundled = app.isPackaged
-    ? path.join(process.resourcesPath, 'ChromeExtension')
-    : path.join(__dirname, '..', 'Extension');
-  const target = path.join(settings.downloadDir, 'Browser Extension');
-  if (fs.existsSync(bundled)) copyDirRecursive(bundled, target);
-  else fs.mkdirSync(target, { recursive: true });
-  shell.openPath(target);
-  return { ok: true, path: target };
 }
 
 // ---------- Window & Tray ----------
@@ -659,6 +944,7 @@ ipcMain.handle('open-folder', (_, dir) => {
   return { ok: true };
 });
 ipcMain.handle('check-updates', () => checkForUpdates(true));
+ipcMain.handle('install-ready-update', () => installReadyUpdateAndQuit());
 ipcMain.handle('install-tool', async (_, toolName) => {
   try {
     const p = await toolManager.installTool(toolName);
@@ -667,6 +953,10 @@ ipcMain.handle('install-tool', async (_, toolName) => {
   } catch (e) {
     return { ok: false, error: e.message || String(e) };
   }
+});
+ipcMain.handle('bootstrap-tools', () => {
+  autoBootstrapTools();
+  return { ok: true };
 });
 ipcMain.handle('quick-convert', async (_, { filePath, format }) => {
   try {
@@ -677,7 +967,22 @@ ipcMain.handle('quick-convert', async (_, { filePath, format }) => {
     return { ok: false, error: e.message || String(e) };
   }
 });
-ipcMain.handle('open-extension-folder', () => openExtensionFolder());
+ipcMain.handle('prepare-browser-ext', (_, browserId) => {
+  try {
+    const dir = prepareBrowserFiles(browserId);
+    broadcastState(true);
+    return { ok: true, path: dir };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('open-browser-ext-page', (_, browserId) => openBrowserExtensionsPage(browserId));
+ipcMain.handle('open-extension-folder', (_, browserId) => {
+  const dir = prepareBrowserFiles(browserId || 'chrome');
+  shell.openPath(dir);
+  broadcastState(true);
+  return { ok: true, path: dir };
+});
 ipcMain.handle('open-external', (_, url) => shell.openExternal(url));
 ipcMain.handle('copy-text', (_, text) => { clipboard.writeText(String(text || '')); return { ok: true }; });
 ipcMain.handle('submit-feedback', async (_, payload) => {
@@ -702,14 +1007,24 @@ if (!gotLock) {
     startBridgeServer();
     startClipboardWatcher();
     registerWindowsNativeHost();
+    refreshOutdatedPluginFolders();
+
+    // Auto-bootstrap yt-dlp, FFmpeg, Deno, gallery-dl in background
+    setTimeout(() => { autoBootstrapTools(); }, 2500);
+
+    // Seamless background auto-update check at startup + every 4 hours
     setTimeout(() => {
-      if (settings.checkForUpdates) checkForUpdates(false);
-    }, 6000);
+      if (settings.checkForUpdates !== false) checkForUpdates(false);
+    }, 5000);
+    updateCheckTimer = setInterval(() => {
+      if (settings.checkForUpdates !== false) checkForUpdates(false);
+    }, 4 * 60 * 60 * 1000);
   });
 }
 
 app.on('before-quit', () => {
   isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (bridgeServer) { try { bridgeServer.close(); } catch {} }
 });

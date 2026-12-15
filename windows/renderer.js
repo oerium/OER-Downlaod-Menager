@@ -20,7 +20,12 @@ const I18N = {
     library: 'Kütüphane', all: 'Tümü', statusHeading: 'Durum', finished: 'Tamamlananlar', unfinished: 'Devam Edenler',
     cat_image: 'Resimler', cat_music: 'Müzikler', cat_video: 'Videolar', cat_apps: 'Uygulamalar',
     cat_document: 'Belgeler', cat_compressed: 'Arşivler', cat_other: 'Diğer',
-    tbAdd: 'URL Ekle', tbStart: 'Başlat', tbStop: 'Durdur', tbClear: 'Temizle', settings: 'Ayarlar',
+    tbAdd: 'URL Ekle', tbStart: 'Başlat', tbStop: 'Durdur', tbClear: 'Temizle', tbWizard: 'Eklenti Kur', settings: 'Ayarlar',
+    installUpdateNow: 'Şimdi Güncelle ve Yeniden Başlat', later: 'Sonra',
+    autoUpdateApp: 'Yeni uygulama sürümlerini arka planda otomatik indir ve doğrula',
+    autoUpdateTools: 'Video motorlarını (yt-dlp, FFmpeg, Deno, gallery-dl) otomatik kur ve güncel tut',
+    openWizardBtn: 'Kurulum Sihirbazını Aç…',
+    wizBack: 'Geri', wizSkip: 'Bu Tarayıcıyı Atla', wizNext: 'İleri', wizNextBrowser: 'Sonraki Tarayıcı', wizFinish: 'Bitir',
     searchPlaceholder: 'Listede ara', active: 'Aktif', speed: 'Hız', done: 'Biten', newDownload: 'Yeni İndirme',
     bridgeSubOn: 'Tarayıcı Köprüsü Aktif · 10+ Platform', bridgeSubOff: 'Köprü hazırlanıyor...',
     sbBridgeOn: 'Tarayıcı köprüsü aktif (Port 48219)', sbBridgeOff: 'Tarayıcı köprüsü kapalı',
@@ -70,7 +75,12 @@ const I18N = {
     library: 'Library', all: 'All', statusHeading: 'Status', finished: 'Finished', unfinished: 'Unfinished',
     cat_image: 'Images', cat_music: 'Music', cat_video: 'Videos', cat_apps: 'Apps',
     cat_document: 'Documents', cat_compressed: 'Archives', cat_other: 'Other',
-    tbAdd: 'Add URL', tbStart: 'Start Queue', tbStop: 'Stop All', tbClear: 'Clear Finished', settings: 'Settings',
+    tbAdd: 'Add URL', tbStart: 'Start Queue', tbStop: 'Stop All', tbClear: 'Clear Finished', tbWizard: 'Setup Extension', settings: 'Settings',
+    installUpdateNow: 'Install Update & Restart', later: 'Later',
+    autoUpdateApp: 'Automatically download and verify app updates in the background',
+    autoUpdateTools: 'Automatically install and update video engines (yt-dlp, FFmpeg, Deno, gallery-dl)',
+    openWizardBtn: 'Open Setup Wizard…',
+    wizBack: 'Back', wizSkip: 'Skip This Browser', wizNext: 'Next', wizNextBrowser: 'Next Browser', wizFinish: 'Finish',
     searchPlaceholder: 'Search in the list', active: 'Active', speed: 'Speed', done: 'Done', newDownload: 'New Download',
     bridgeSubOn: 'Browser Bridge Active · 10+ Platforms', bridgeSubOff: 'Starting bridge...',
     sbBridgeOn: 'Browser bridge is running (Port 48219)', sbBridgeOff: 'Browser bridge offline',
@@ -130,6 +140,12 @@ let selectedIgMode = 'auto';
 let selectedYtAction = 'auto';
 let draftAppearance = 'system';
 let draftAccent = 'emerald';
+let updateBannerDismissed = false;
+let wizardBrowsers = [];
+let wizardBrowserIdx = 0;
+let wizardStep = 0;
+let wizardCopiedPath = false;
+let onboardingPrompted = false;
 
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -332,7 +348,54 @@ function render(state) {
   }
 
   if (detailItemId) renderDetailModal();
-  if (document.getElementById('settingsModal').classList.contains('open')) renderToolsList();
+  if (document.getElementById('settingsModal').classList.contains('open')) {
+    renderToolsList();
+    renderBrowserCards();
+  }
+  if (document.getElementById('wizardModal').classList.contains('open')) {
+    renderWizard();
+  }
+  renderSystemBanners(state, lang);
+
+  if (!onboardingPrompted && s.onboardingDone === false) {
+    onboardingPrompted = true;
+    openBrowserWizard();
+  }
+}
+
+function renderSystemBanners(state, lang) {
+  const tr = lang !== 'en';
+  const upd = state.update || {};
+  const updEl = document.getElementById('updateBanner');
+  const updBtn = document.getElementById('installUpdateNowBtn');
+  if (!updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready')) {
+    updEl.hidden = false;
+    if (upd.status === 'downloading') {
+      document.getElementById('updateBannerText').textContent = tr
+        ? `Yeni sürüm v${upd.latestVersion} arka planda indiriliyor (${upd.progress || 0}%)…`
+        : `Downloading update v${upd.latestVersion} in background (${upd.progress || 0}%)…`;
+      updBtn.hidden = true;
+    } else {
+      document.getElementById('updateBannerText').textContent = tr
+        ? `✓ OER Download Manager v${upd.latestVersion} arka planda indirildi ve SHA-256 doğrulandı.`
+        : `✓ OER Download Manager v${upd.latestVersion} downloaded & SHA-256 verified.`;
+      updBtn.hidden = false;
+    }
+  } else {
+    updEl.hidden = true;
+  }
+
+  const bs = state.bootstrap || {};
+  const bsEl = document.getElementById('bootstrapBanner');
+  if (bs.active) {
+    bsEl.hidden = false;
+    document.getElementById('bootstrapBannerText').textContent = tr
+      ? `⚙ Motorlar otomatik kuruluyor (${bs.doneCount + 1}/${bs.totalCount}): ${bs.currentTool} (${bs.progress || 0}%)…`
+      : `⚙ Auto-installing engines (${bs.doneCount + 1}/${bs.totalCount}): ${bs.currentTool} (${bs.progress || 0}%)…`;
+    document.getElementById('bootstrapProgressFill').style.width = `${Math.max(5, bs.progress || 0)}%`;
+  } else {
+    bsEl.hidden = true;
+  }
 }
 
 // ---------- Sidebar & Sorting ----------
@@ -674,6 +737,28 @@ function renderToolsList() {
   `).join('');
 }
 
+function renderBrowserCards() {
+  const tr = (currentState?.settings?.lang || 'tr') !== 'en';
+  const browsers = currentState?.browsers || [];
+  const icons = { chrome: '🌐', edge: '🔷', brave: '🦁', opera: '🔴', firefox: '🦊' };
+  const listEl = document.getElementById('browserCardsList');
+  if (!listEl) return;
+  listEl.innerHTML = browsers.map((b) => {
+    const statusHtml = b.connected
+      ? `<span class="tool-ok">✓ ${tr ? 'Bağlandı' : 'Connected'}${b.extensionVersion ? ` (v${esc(b.extensionVersion)})` : ''}</span>`
+      : (b.installed ? (tr ? 'Kurulu — Eklenti bekleniyor' : 'Installed — Waiting for extension') : (tr ? 'Bilgisayarda yüklü değil' : 'Not installed'));
+    return `
+      <div class="tool-row">
+        <div class="tool-info">
+          <div class="tool-name">${icons[b.id] || '🌐'} ${esc(b.name)}</div>
+          <div class="tool-path">${statusHtml}</div>
+        </div>
+        <button type="button" class="sm" data-wiz-browser="${b.id}">${tr ? 'Kurulum Sihirbazı' : 'Setup Wizard'}</button>
+      </div>
+    `;
+  }).join('');
+}
+
 function openSettingsModal() {
   const s = currentState?.settings || {};
   draftAppearance = s.appearanceMode || 'system';
@@ -684,6 +769,7 @@ function openSettingsModal() {
   });
   renderAccentGrid();
   renderToolsList();
+  renderBrowserCards();
 
   document.getElementById('folderInput').value = s.downloadDir || '';
   document.getElementById('organizeCatChk').checked = s.organizeByCategory !== false;
@@ -692,6 +778,8 @@ function openSettingsModal() {
   document.getElementById('watchClipChk').checked = s.watchClipboard !== false;
   document.getElementById('showPopupChk').checked = s.showCompletePopup !== false;
   document.getElementById('notifyChk').checked = s.notifyOnComplete !== false;
+  document.getElementById('autoUpdateAppChk').checked = s.autoUpdateApp !== false;
+  document.getElementById('autoUpdateYtDlpChk').checked = s.autoUpdateYtDlp !== false;
   document.getElementById('repoInput').value = s.githubUpdateRepo || 'oerium/OER-Downlaod-Menager';
 
   const groups = new Set(s.captureGroupIDs || []);
@@ -746,8 +834,190 @@ document.getElementById('pickFolderBtn').addEventListener('click', async () => {
 document.getElementById('openFolderBtn').addEventListener('click', () => {
   window.oer.openFolder(document.getElementById('folderInput').value);
 });
-document.getElementById('openExtFolderBtn').addEventListener('click', () => window.oer.openExtensionFolder());
-document.getElementById('checkUpdatesSettingsBtn').addEventListener('click', () => window.oer.checkUpdates());
+document.getElementById('openWizardFromSettingsBtn').addEventListener('click', () => {
+  settingsModal.classList.remove('open');
+  openBrowserWizard();
+});
+document.getElementById('browserCardsList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-wiz-browser]');
+  if (!btn) return;
+  settingsModal.classList.remove('open');
+  openBrowserWizard(btn.getAttribute('data-wiz-browser'));
+});
+document.getElementById('tbWizardBtn').addEventListener('click', () => openBrowserWizard());
+document.getElementById('installUpdateNowBtn').addEventListener('click', () => window.oer.installReadyUpdate());
+document.getElementById('dismissUpdateBtn').addEventListener('click', () => {
+  updateBannerDismissed = true;
+  document.getElementById('updateBanner').hidden = true;
+});
+document.getElementById('checkUpdatesSettingsBtn').addEventListener('click', () => {
+  updateBannerDismissed = false;
+  window.oer.checkUpdates();
+});
+
+// ---------- macOS-Style Guided Browser Extension Setup Wizard ----------
+const wizardModal = document.getElementById('wizardModal');
+
+async function openBrowserWizard(singleBrowserId = null) {
+  const all = currentState?.browsers || [];
+  if (singleBrowserId) {
+    wizardBrowsers = all.filter((b) => b.id === singleBrowserId);
+  } else {
+    const installed = all.filter((b) => b.installed);
+    wizardBrowsers = installed.length ? installed : all.slice(0, 2);
+  }
+  if (!wizardBrowsers.length) return;
+  wizardBrowserIdx = 0;
+  wizardStep = 0;
+  wizardCopiedPath = false;
+  wizardModal.classList.add('open');
+  await window.oer.prepareBrowserExt(wizardBrowsers[0].id);
+  renderWizard();
+}
+
+function closeBrowserWizard() {
+  wizardModal.classList.remove('open');
+  if (currentState?.settings?.onboardingDone === false) {
+    window.oer.updateSettings({ onboardingDone: true });
+  }
+}
+
+function renderWizard() {
+  const base = wizardBrowsers[wizardBrowserIdx];
+  if (!base) { closeBrowserWizard(); return; }
+  const b = (currentState?.browsers || []).find((x) => x.id === base.id) || base;
+  const lang = currentState?.settings?.lang === 'en' ? 'en' : 'tr';
+  const dict = I18N[lang];
+  const tr = lang === 'tr';
+  const icons = { chrome: '🌐', edge: '🔷', brave: '🦁', opera: '🔴', firefox: '🦊' };
+  const stepCount = 4;
+
+  document.getElementById('wizBrowserIco').textContent = icons[b.id] || '🌐';
+  document.getElementById('wizBrowserName').textContent = b.name;
+  document.getElementById('wizStepSub').textContent = tr
+    ? `Tarayıcı ${wizardBrowserIdx + 1} / ${wizardBrowsers.length} · Adım ${wizardStep + 1} / ${stepCount}`
+    : `Browser ${wizardBrowserIdx + 1} of ${wizardBrowsers.length} · Step ${wizardStep + 1} of ${stepCount}`;
+
+  document.getElementById('wizDots').innerHTML = Array.from({ length: stepCount }, (_, i) =>
+    `<span class="wiz-dot ${i <= wizardStep ? 'active' : ''}"></span>`
+  ).join('');
+
+  document.getElementById('wizBackBtn').disabled = wizardStep === 0 && wizardBrowserIdx === 0;
+  const isLastStep = wizardStep >= stepCount - 1;
+  const isLastBrowser = wizardBrowserIdx >= wizardBrowsers.length - 1;
+  document.getElementById('wizSkipBtn').hidden = isLastStep && isLastBrowser;
+  document.getElementById('wizNextBtn').textContent = isLastStep
+    ? (isLastBrowser ? dict.wizFinish : dict.wizNextBrowser)
+    : dict.wizNext;
+
+  const body = document.getElementById('wizBody');
+  if (wizardStep === 0) {
+    body.innerHTML = `
+      <h3 class="wiz-step-title">${tr ? '1. Eklenti dosyaları hazırlandı' : '1. Extension files are prepared'}</h3>
+      <p class="wiz-step-text">${tr
+        ? `${esc(b.name)} tarayıcısı eklentilerin klasörden yüklenmesini ister. Dosyalarınız otomatik olarak şu konuma yerleştirildi:`
+        : `${esc(b.name)} loads extensions from a folder. Your files were automatically prepared at:`}</p>
+      <div class="path-box">${esc(b.pluginDir)}</div>
+      <div class="btn-group">
+        <button class="primary sm" id="wizPrepareBtn">${tr ? 'Dosyaları Yenile' : 'Prepare Files'}</button>
+        <button class="sm" id="wizRevealBtn">${tr ? 'Klasörde Göster' : 'Show in Folder'}</button>
+      </div>
+      <div class="wiz-status ${b.prepared ? 'ok' : ''}">
+        ${b.prepared
+          ? `✓ ${tr ? `Dosyalar hazır (sürüm ${esc(b.bundledVersion)})` : `Files ready (version ${esc(b.bundledVersion)})`}`
+          : (tr ? 'Dosyaları hazırlamak için yukarıdaki butona tıklayın' : 'Click Prepare Files above')}
+      </div>
+    `;
+  } else if (wizardStep === 1) {
+    body.innerHTML = `
+      <h3 class="wiz-step-title">${tr ? '2. Eklentiler sayfasını aç ve Geliştirici Modunu etkinleştir' : '2. Open extensions page and turn on Developer mode'}</h3>
+      <p class="wiz-step-text">${tr
+        ? `Aşağıdaki butona tıklayarak ${esc(b.name)} eklentiler sayfasını doğrudan açın. Açılan sayfanın sağ üst köşesindeki "Geliştirici modu" (Developer mode) anahtarını açın.`
+        : `Click below to open ${esc(b.name)}'s extensions page directly. Turn on "Developer mode" in the top-right corner.`}</p>
+      <div class="btn-group">
+        <button class="primary" id="wizOpenPageBtn">🌐 ${esc(b.extensionsUrl)} ${tr ? 'Sayfasını Aç' : 'Open Page'}</button>
+      </div>
+      <p class="wiz-step-text">${tr
+        ? 'Not: Tarayıcı otomatik açılmazsa adres çubuğuna yapıştırmanız için adres panoya otomatik kopyalanır.'
+        : 'Tip: If the browser does not open automatically, the URL is copied to your clipboard.'}</p>
+    `;
+  } else if (wizardStep === 2) {
+    body.innerHTML = `
+      <h3 class="wiz-step-title">${tr ? '3. Eklenti klasörünü tek tıkla yükle' : '3. Load the extension folder'}</h3>
+      <p class="wiz-step-text">${tr
+        ? 'Açılan eklentiler sayfasında "Paketlenmemiş öğe yükle" (Load unpacked) butonuna tıklayın. Aşağıdaki "Klasör Yolunu Kopyala" butonuna basıp dosya penceresinde Ctrl+V → Enter → "Klasör Seç" deyin.'
+        : 'Click "Load unpacked" on the extensions page. Click "Copy Folder Path" below, then press Ctrl+V → Enter → "Select Folder" in the dialog.'}</p>
+      <div class="path-box">${esc(b.pluginDir)}</div>
+      <div class="btn-group">
+        <button class="primary sm" id="wizCopyPathBtn">${wizardCopiedPath ? (tr ? '✓ Kopyalandı!' : '✓ Copied!') : (tr ? '📋 Klasör Yolunu Kopyala' : '📋 Copy Folder Path')}</button>
+        <button class="sm" id="wizRevealBtn">${tr ? 'Klasörde Göster' : 'Show in Folder'}</button>
+      </div>
+    `;
+  } else {
+    body.innerHTML = `
+      <h3 class="wiz-step-title">${tr ? `4. ${esc(b.name)} hazır!` : `4. ${esc(b.name)} is ready!`}</h3>
+      <p class="wiz-step-text">${tr
+        ? 'OER Download Manager eklentisini araç çubuğuna sabitleyin (yapboz simgesi → sabitle). Eklenti simgesine bir kez tıkladığınızda bağlantı aşağıda otomatik yeşil olacaktır.'
+        : 'Pin OER Download Manager to the toolbar (puzzle icon → pin). Click the extension icon once and the status below will turn green automatically.'}</p>
+      <div class="wiz-status ${b.connected ? 'ok' : ''}">
+        ${b.connected
+          ? `✓ ${tr ? 'Eklenti uygulamaya başarıyla bağlandı!' : 'Extension connected to the app!'}`
+          : `⏳ ${tr ? 'Eklenti bağlantısı bekleniyor (tarayıcıdaki eklenti simgesine bir kez tıklayın)…' : 'Waiting for extension connection (click the extension popup once)…'}`}
+      </div>
+    `;
+  }
+}
+
+document.getElementById('wizBody').addEventListener('click', async (e) => {
+  const b = wizardBrowsers[wizardBrowserIdx];
+  if (!b) return;
+  if (e.target.id === 'wizPrepareBtn') {
+    await window.oer.prepareBrowserExt(b.id);
+    renderWizard();
+  } else if (e.target.id === 'wizRevealBtn') {
+    await window.oer.openExtensionFolder(b.id);
+  } else if (e.target.id === 'wizOpenPageBtn') {
+    await window.oer.openBrowserExtPage(b.id);
+  } else if (e.target.id === 'wizCopyPathBtn') {
+    const latest = (currentState?.browsers || []).find((x) => x.id === b.id) || b;
+    await window.oer.copyText(latest.pluginDir);
+    wizardCopiedPath = true;
+    renderWizard();
+  }
+});
+
+document.getElementById('wizBackBtn').addEventListener('click', () => {
+  wizardCopiedPath = false;
+  if (wizardStep > 0) wizardStep -= 1;
+  else if (wizardBrowserIdx > 0) { wizardBrowserIdx -= 1; wizardStep = 0; }
+  renderWizard();
+});
+
+document.getElementById('wizSkipBtn').addEventListener('click', async () => {
+  wizardCopiedPath = false;
+  if (wizardBrowserIdx >= wizardBrowsers.length - 1) closeBrowserWizard();
+  else {
+    wizardBrowserIdx += 1;
+    wizardStep = 0;
+    await window.oer.prepareBrowserExt(wizardBrowsers[wizardBrowserIdx].id);
+    renderWizard();
+  }
+});
+
+document.getElementById('wizNextBtn').addEventListener('click', async () => {
+  wizardCopiedPath = false;
+  if (wizardStep < 3) {
+    wizardStep += 1;
+    renderWizard();
+  } else if (wizardBrowserIdx < wizardBrowsers.length - 1) {
+    wizardBrowserIdx += 1;
+    wizardStep = 0;
+    await window.oer.prepareBrowserExt(wizardBrowsers[wizardBrowserIdx].id);
+    renderWizard();
+  } else {
+    closeBrowserWizard();
+  }
+});
 
 document.getElementById('toolList').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-install-tool]');
@@ -782,6 +1052,8 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
     watchClipboard: document.getElementById('watchClipChk').checked,
     showCompletePopup: document.getElementById('showPopupChk').checked,
     notifyOnComplete: document.getElementById('notifyChk').checked,
+    autoUpdateApp: document.getElementById('autoUpdateAppChk').checked,
+    autoUpdateYtDlp: document.getElementById('autoUpdateYtDlpChk').checked,
     githubUpdateRepo: document.getElementById('repoInput').value.trim() || 'oerium/OER-Downlaod-Menager',
     captureGroupIDs,
     customExtensions: document.getElementById('customExtsInput').value.trim(),

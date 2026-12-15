@@ -81,6 +81,7 @@
           <button class="tb-btn" id="tbResumeAllBtn"><span>▶</span><span data-i18n="tbStart">Başlat</span></button>
           <button class="tb-btn" id="tbPauseAllBtn"><span>■</span><span data-i18n="tbStop">Durdur</span></button>
           <button class="tb-btn" id="tbClearBtn"><span>🗑</span><span data-i18n="tbClear">Temizle</span></button>
+          <button class="tb-btn" id="tbWizardBtn"><span>🧩</span><span data-i18n="tbWizard">Eklenti Kur</span></button>
           <button class="tb-btn" id="tbSettingsBtn" title="Ctrl+,"><span>⚙</span><span data-i18n="settings">Ayarlar</span></button>
         </div>
         <div class="toolbar-right">
@@ -133,6 +134,21 @@
           <span data-i18n="newDownload">Yeni İndirme</span>
         </button>
       </header>
+
+      <!-- Auto-Update Ready Banner -->
+      <div class="info-banner update-banner" id="updateBanner" hidden>
+        <span class="cb-text" id="updateBannerText"></span>
+        <div class="cb-actions">
+          <button class="primary sm" id="installUpdateNowBtn" data-i18n="installUpdateNow">Şimdi Güncelle ve Yeniden Başlat</button>
+          <button class="sm" id="dismissUpdateBtn" data-i18n="later">Sonra</button>
+        </div>
+      </div>
+
+      <!-- Auto Tool Bootstrap Banner -->
+      <div class="info-banner bootstrap-banner" id="bootstrapBanner" hidden>
+        <span class="cb-text" id="bootstrapBannerText"></span>
+        <div class="mini-progress"><div class="mini-progress-fill" id="bootstrapProgressFill"></div></div>
+      </div>
 
       <!-- Clipboard Banner -->
       <div class="clipboard-bar" id="clipboardBar" hidden>
@@ -351,6 +367,10 @@
 
           <div class="settings-section">
             <h3 data-i18n="secUpdates">Otomatik Güncelleme (SHA-256 Doğrulamalı)</h3>
+            <div class="check-col" style="margin-bottom:10px">
+              <label class="chk"><input type="checkbox" id="autoUpdateAppChk" /> <span data-i18n="autoUpdateApp">Yeni uygulama sürümlerini arka planda otomatik indir ve doğrula</span></label>
+              <label class="chk"><input type="checkbox" id="autoUpdateYtDlpChk" /> <span data-i18n="autoUpdateTools">Video motorlarını (yt-dlp, FFmpeg, Deno, gallery-dl) otomatik kur ve güncel tut</span></label>
+            </div>
             <div class="row">
               <input type="text" id="repoInput" value="oerium/OER-Downlaod-Menager" />
               <button class="sm" id="checkUpdatesSettingsBtn" style="flex:0" data-i18n="checkUpdates">Güncelleme Kontrol Et</button>
@@ -379,17 +399,17 @@
           </div>
         </div>
 
-        <!-- Tab 3: Browser Extensions -->
+        <!-- Tab 3: Browser Extensions (macOS BrowserSettings parity) -->
         <div class="tab-panel" id="tab-browser">
           <div class="settings-section">
-            <h3 data-i18n="secExt">Chrome, Edge, Brave, Opera & Firefox Eklentisi</h3>
-            <p class="muted-text" data-i18n="extHint">
-              "Eklenti Klasörünü Aç" butonuna tıklayın, ardından tarayıcınızda chrome://extensions (veya edge://extensions) sayfasında Geliştirici Modunu açıp "Paketlenmemiş öğe yükle" ile bu klasörü seçin.
-            </p>
-            <div class="row mt-10">
-              <button class="primary sm" id="openExtFolderBtn" style="flex:0" data-i18n="openExtFolder">Eklenti Klasörünü Aç</button>
-              <span class="pill-note" id="bridgeStatusSettings">127.0.0.1:48219</span>
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <h3 style="margin:0" data-i18n="secExt">Tarayıcı Eklentileri (Chrome, Edge, Brave, Opera, Firefox)</h3>
+              <button class="primary sm" id="openWizardFromSettingsBtn" style="flex:0" data-i18n="openWizardBtn">Kurulum Sihirbazını Aç…</button>
             </div>
+            <p class="muted-text" data-i18n="extHint">
+              Adım adım Kurulum Sihirbazı bilgisayarınızdaki tarayıcıları algılar, eklenti klasörünü otomatik hazırlar ve eklentiler sayfasını tek tıkla açar.
+            </p>
+            <div class="tool-list" id="browserCardsList"></div>
           </div>
         </div>
 
@@ -456,6 +476,31 @@
       <div class="modal-footer">
         <button id="closeSettingsBtn" data-i18n="close">Kapat</button>
         <button class="primary" id="saveSettingsBtn" data-i18n="save">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- macOS-Style Guided Browser Extension Setup Wizard Modal -->
+  <div class="modal-backdrop" id="wizardModal">
+    <div class="modal modal-wizard">
+      <div class="wizard-header">
+        <div class="wizard-brand">
+          <div class="wizard-ico" id="wizBrowserIco">🌐</div>
+          <div>
+            <div class="wizard-title" id="wizBrowserName">Google Chrome</div>
+            <div class="wizard-sub" id="wizStepSub">Tarayıcı 1 / 1 · Adım 1 / 4</div>
+          </div>
+        </div>
+        <div class="wizard-dots" id="wizDots"></div>
+      </div>
+
+      <div class="wizard-body" id="wizBody"></div>
+
+      <div class="wizard-footer">
+        <button id="wizBackBtn" data-i18n="wizBack">Geri</button>
+        <div class="spacer"></div>
+        <button class="ghost" id="wizSkipBtn" data-i18n="wizSkip">Bu Tarayıcıyı Atla</button>
+        <button class="primary" id="wizNextBtn" data-i18n="wizNext">İleri</button>
       </div>
     </div>
   </div>
