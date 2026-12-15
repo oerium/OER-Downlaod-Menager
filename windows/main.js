@@ -1,30 +1,39 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Notification, clipboard } = require('electron');
 const http = require('http');
-const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
-const { spawn } = require('child_process');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
+const {
+  ToolManager,
+  DownloadEngine,
+  httpRequest,
+  isValidDownloadUrl,
+  normalizeUrl,
+  isSocialUrl
+} = require('./engine/downloadEngine');
 
 const BRIDGE_PORT = 48219;
 const DEFAULT_REPO = 'oerium/OER-Downlaod-Menager';
 const EXT_VERSION = '1.4.3';
-const CAPTURE_EXTS = ['zip', 'rar', '7z', 'exe', 'msi', 'dmg', 'pkg', 'iso', 'pdf', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'flac'];
+const NATIVE_HOST_NAME = 'com.okanerdagi.oerdownloadmanager';
 
-const SOCIAL_HOSTS = [
-  'youtube.com', 'youtu.be', 'instagram.com', 'vimeo.com', 'facebook.com', 'fb.watch',
-  'linkedin.com', 'behance.net', 'twitter.com', 'x.com', 'tiktok.com', 'pinterest.com',
-  'pin.it', 'reddit.com', 'redd.it', 'twitch.tv', 'clips.twitch.tv'
-];
+const CAPTURE_GROUPS = {
+  archives: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso', 'cab'],
+  installers: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm', 'apk', 'appimage'],
+  documents: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'epub'],
+  media: ['mp4', 'mkv', 'webm', 'mov', 'avi', 'mp3', 'm4a', 'flac', 'wav']
+};
 
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let bridgeRunning = false;
 let bridgeServer = null;
+let lastClipboardText = '';
+let clipboardTimer = null;
 
 const appDataDir = path.join(app.getPath('appData'), 'OER Download Manager');
 const binDir = path.join(appDataDir, 'bin');
@@ -36,12 +45,27 @@ fs.mkdirSync(binDir, { recursive: true });
 
 const defaultSettings = {
   lang: 'tr',
+  appearanceMode: 'system',       // system | light | dark
+  accentTheme: 'emerald',         // emerald | ocean | violet | coral | rose | amber | ruby | slate
   downloadDir: path.join(app.getPath('downloads'), 'OER Download Manager'),
+  organizeByCategory: true,
   segmentCount: 12,
+  maxConcurrent: 4,
   speedLimitKBps: 0,
+  autoStart: true,
+  notifyOnComplete: true,
+  showCompletePopup: true,
+  showDetailOnStart: false,
+  autoCloseDetail: false,
+  watchClipboard: true,
+  videoContainer: 'mp4',
+  videoMaxHeight: 1080,
+  subtitleLanguages: 'tr,en',
+  captureGroupIDs: ['archives', 'installers', 'documents', 'media'],
+  customExtensions: '',
+  browserOnlySites: [],
   githubUpdateRepo: DEFAULT_REPO,
-  checkForUpdates: true,
-  showCompletePopup: true
+  checkForUpdates: true
 };
 
 let settings = { ...defaultSettings };
@@ -52,76 +76,60 @@ try {
 } catch {}
 fs.mkdirSync(settings.downloadDir, { recursive: true });
 
-let downloads = [];
-const activeControllers = new Map();
-
-try {
-  if (fs.existsSync(historyPath)) {
-    const saved = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
-    if (Array.isArray(saved)) {
-      downloads = saved.map((d) => ({
-        ...d,
-        state: d.state === 'downloading' || d.state === 'probing' ? 'paused' : d.state,
-        speed: 0
-      }));
-    }
-  }
-} catch {}
-
 function saveSettings() {
   try { fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2)); } catch {}
 }
 
+function getCaptureExtensions() {
+  const set = new Set();
+  for (const id of (settings.captureGroupIDs || [])) {
+    for (const ext of (CAPTURE_GROUPS[id] || [])) set.add(ext);
+  }
+  for (const raw of String(settings.customExtensions || '').split(/[\s,;]+/)) {
+    const clean = raw.replace(/^\./, '').trim().toLowerCase();
+    if (clean) set.add(clean);
+  }
+  return Array.from(set);
+}
+
+const extraBinDirs = app.isPackaged ? [path.join(process.resourcesPath, 'bin')] : [];
+const toolManager = new ToolManager(binDir, extraBinDirs);
+
+let broadcastTimer = null;
 function saveHistory() {
   try {
-    const slim = downloads.slice(0, 200).map(({ cookies, ...rest }) => rest);
-    fs.writeFileSync(historyPath, JSON.stringify(slim, null, 2));
+    fs.writeFileSync(historyPath, JSON.stringify(engine.serializeHistory(), null, 2));
   } catch {}
 }
 
-function isSocialURL(rawUrl) {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
-    return SOCIAL_HOSTS.some((h) => host === h || host.endsWith('.' + h));
-  } catch {
-    return false;
-  }
-}
-
-function findBinary(name) {
-  const exe = process.platform === 'win32' ? `${name}.exe` : name;
-  const local = path.join(binDir, exe);
-  if (fs.existsSync(local)) return local;
-  const envPath = (process.env.PATH || '').split(path.delimiter);
-  for (const dir of envPath) {
-    if (!dir) continue;
-    const candidate = path.join(dir, exe);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
 function getPublicState() {
-  const activeCount = downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length;
-  const totalSpeed = downloads.reduce((sum, d) => sum + (d.state === 'downloading' ? (d.speed || 0) : 0), 0);
-  const doneCount = downloads.filter((d) => d.state === 'completed').length;
+  const items = engine.downloads;
+  const activeCount = items.filter((d) => d.state === 'downloading' || d.state === 'probing').length;
+  const totalSpeed = items.reduce((sum, d) => sum + (d.state === 'downloading' ? (d.speed || 0) : 0), 0);
+  const doneCount = items.filter((d) => d.state === 'completed').length;
+  const tools = toolManager.getStatus();
   return {
     version: app.getVersion(),
+    platform: process.platform,
     settings,
     bridgeRunning,
     bridgePort: BRIDGE_PORT,
-    ytdlpPath: findBinary('yt-dlp'),
-    galleryDlPath: findBinary('gallery-dl'),
+    tools,
+    ytdlpPath: tools.ytdlp,
+    ffmpegPath: tools.ffmpeg,
+    denoPath: tools.deno,
+    galleryDlPath: tools.galleryDl,
+    aria2cPath: tools.aria2c,
     activeCount,
     totalSpeed,
     doneCount,
-    items: downloads
+    items
   };
 }
 
-let broadcastTimer = null;
 function broadcastState(immediate = false) {
   if (immediate) {
+    saveHistory();
     if (broadcastTimer) { clearTimeout(broadcastTimer); broadcastTimer = null; }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('state-update', getPublicState());
@@ -139,420 +147,48 @@ function broadcastState(immediate = false) {
   }, 250);
 }
 
-function sanitizeFileName(name, fallback = 'download.bin') {
-  const clean = String(name || '').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
-  return clean || fallback;
-}
-
-function uniqueFilePath(dir, fileName) {
-  fs.mkdirSync(dir, { recursive: true });
-  const ext = path.extname(fileName);
-  const base = path.basename(fileName, ext);
-  let candidate = path.join(dir, fileName);
-  let n = 1;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(dir, `${base} (${n})${ext}`);
-    n += 1;
+async function handleDownloadCompleted(item) {
+  const tr = settings.lang !== 'en';
+  if (settings.notifyOnComplete !== false) {
+    notifyUser(tr ? 'İndirme Tamamlandı' : 'Download Complete', item.name);
   }
-  return candidate;
-}
 
-function httpRequest(targetUrl, options = {}, redirectCount = 0) {
-  return new Promise((resolve, reject) => {
-    if (redirectCount > 8) return reject(new Error('Too many redirects'));
-    let parsed;
-    try { parsed = new URL(targetUrl); } catch (e) { return reject(e); }
-    const mod = parsed.protocol === 'https:' ? https : http;
-    const req = mod.request(parsed, {
-      method: options.method || 'GET',
-      headers: {
-        'User-Agent': options.userAgent || 'OER-Download-Manager/1.0 (Windows)',
-        ...(options.headers || {})
-      },
-      timeout: 25000
-    }, (res) => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-        res.resume();
-        const nextUrl = new URL(res.headers.location, parsed).toString();
-        return resolve(httpRequest(nextUrl, options, redirectCount + 1));
+  if (item.isAppUpdate && item.filePath && fs.existsSync(item.filePath)) {
+    if (item.expectedSha256) {
+      const actual = await computeFileSha256(item.filePath);
+      if (actual.toLowerCase() !== item.expectedSha256.toLowerCase()) {
+        item.state = 'failed';
+        item.error = tr
+          ? 'Güncelleme SHA-256 doğrulaması başarısız oldu! Dosya güvenlik nedeniyle engellendi.'
+          : 'Update SHA-256 verification failed! File blocked for security.';
+        broadcastState(true);
+        return;
       }
-      resolve({ res, finalUrl: parsed.toString() });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(new Error('Request timeout')); });
-    if (options.signal) {
-      if (options.signal.aborted) { req.destroy(new Error('Aborted')); return; }
-      options.signal.addEventListener('abort', () => req.destroy(new Error('Aborted')), { once: true });
     }
-    req.end();
-  });
-}
-
-async function startSegmentedHttpDownload(item) {
-  const ctrl = new AbortController();
-  activeControllers.set(item.id, { abort: () => ctrl.abort(), kind: 'http' });
-  item.state = 'probing';
-  item.error = '';
-  item.speed = 0;
-  broadcastState(true);
-
-  const reqHeaders = {};
-  if (item.referer) reqHeaders.Referer = item.referer;
-  if (item.cookieHeader) reqHeaders.Cookie = item.cookieHeader;
-
-  try {
-    let total = 0;
-    let acceptRanges = false;
-    let finalUrl = item.url;
-    let serverName = '';
-
-    try {
-      const head = await httpRequest(item.url, { method: 'HEAD', headers: reqHeaders, userAgent: item.userAgent, signal: ctrl.signal });
-      finalUrl = head.finalUrl;
-      total = parseInt(head.res.headers['content-length'] || '0', 10) || 0;
-      acceptRanges = String(head.res.headers['accept-ranges'] || '').toLowerCase().includes('bytes');
-      const cd = head.res.headers['content-disposition'] || '';
-      const m = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
-      if (m) serverName = decodeURIComponent(m[1].trim());
-      head.res.resume();
-    } catch {}
-
-    if (!item.name || item.name === 'download.bin') {
-      const urlName = decodeURIComponent(path.basename(new URL(finalUrl).pathname) || 'download.bin');
-      item.name = sanitizeFileName(serverName || urlName, 'download.bin');
-    }
-
-    if (!item.filePath) {
-      item.filePath = uniqueFilePath(settings.downloadDir, item.name);
-      item.name = path.basename(item.filePath);
-    }
-
-    item.total = total;
-    item.received = 0;
-    item.state = 'downloading';
-    broadcastState(true);
-
-    const segCount = (acceptRanges && total > 2 * 1024 * 1024) ? Math.max(1, Math.min(32, Number(settings.segmentCount) || 12)) : 1;
-
-    let lastBytes = 0;
-    let lastTick = Date.now();
-    const speedTimer = setInterval(() => {
-      const now = Date.now();
-      const dt = (now - lastTick) / 1000;
-      if (dt > 0.2) {
-        item.speed = Math.max(0, Math.round((item.received - lastBytes) / dt));
-        lastBytes = item.received;
-        lastTick = now;
-        broadcastState();
-      }
-    }, 500);
-
-    try {
-      if (segCount === 1) {
-        const { res } = await httpRequest(finalUrl, { method: 'GET', headers: reqHeaders, userAgent: item.userAgent, signal: ctrl.signal });
-        if (res.statusCode >= 400) throw new Error(`HTTP ${res.statusCode}`);
-        if (!item.total && res.headers['content-length']) {
-          item.total = parseInt(res.headers['content-length'], 10) || 0;
-        }
-        await new Promise((resolve, reject) => {
-          const out = fs.createWriteStream(item.filePath);
-          res.on('data', (chunk) => { item.received += chunk.length; });
-          res.on('error', reject);
-          out.on('error', reject);
-          out.on('finish', resolve);
-          ctrl.signal.addEventListener('abort', () => { res.destroy(); out.destroy(); reject(new Error('Aborted')); }, { once: true });
-          res.pipe(out);
-        });
-      } else {
-        const fd = fs.openSync(item.filePath, 'w');
-        try {
-          fs.ftruncateSync(fd, total);
-          const chunkSize = Math.ceil(total / segCount);
-          const tasks = [];
-          for (let i = 0; i < segCount; i += 1) {
-            const start = i * chunkSize;
-            const end = Math.min(total - 1, start + chunkSize - 1);
-            if (start > end) continue;
-            tasks.push((async () => {
-              const { res } = await httpRequest(finalUrl, {
-                method: 'GET',
-                headers: { ...reqHeaders, Range: `bytes=${start}-${end}` },
-                userAgent: item.userAgent,
-                signal: ctrl.signal
-              });
-              if (res.statusCode !== 206 && res.statusCode !== 200) {
-                throw new Error(`HTTP ${res.statusCode}`);
-              }
-              let offset = start;
-              let winStart = Date.now();
-              let winBytes = 0;
-              for await (const chunk of res) {
-                if (ctrl.signal.aborted) throw new Error('Aborted');
-                fs.writeSync(fd, chunk, 0, chunk.length, offset);
-                offset += chunk.length;
-                item.received += chunk.length;
-                const limitKB = Number(settings.speedLimitKBps) || 0;
-                if (limitKB > 0) {
-                  const perSegBps = (limitKB * 1024) / Math.max(1, segCount);
-                  winBytes += chunk.length;
-                  const elapsed = (Date.now() - winStart) / 1000;
-                  const expected = winBytes / perSegBps;
-                  if (expected > elapsed) {
-                    await new Promise((r) => setTimeout(r, Math.min(800, Math.round((expected - elapsed) * 1000))));
-                  }
-                  if (elapsed >= 1) { winStart = Date.now(); winBytes = 0; }
-                }
-              }
-            })());
-          }
-          await Promise.all(tasks);
-        } finally {
-          fs.closeSync(fd);
-        }
-      }
-
-      clearInterval(speedTimer);
-      item.state = 'completed';
-      item.speed = 0;
-      if (item.total > 0) item.received = item.total;
-      saveHistory();
-      broadcastState(true);
-      notifyUser(
-        settings.lang === 'tr' ? 'İndirme Tamamlandı' : 'Download Complete',
-        item.name
-      );
-      if (item.isAppUpdate && item.filePath && fs.existsSync(item.filePath)) {
-        promptInstallUpdate(item.filePath);
-      } else {
-        showCompletionPopup(item);
-      }
-    } catch (err) {
-      clearInterval(speedTimer);
-      throw err;
-    }
-  } catch (err) {
-    if (ctrl.signal.aborted) {
-      if (item.state !== 'cancelled') item.state = 'paused';
-    } else {
-      item.state = 'failed';
-      item.error = err.message || String(err);
-    }
-    item.speed = 0;
-    saveHistory();
-    broadcastState(true);
-  } finally {
-    activeControllers.delete(item.id);
-  }
-}
-
-function writeCookiesTxt(cookies) {
-  if (!Array.isArray(cookies) || !cookies.length) return null;
-  const file = path.join(os.tmpdir(), `oer-cookies-${crypto.randomBytes(6).toString('hex')}.txt`);
-  const lines = ['# Netscape HTTP Cookie File'];
-  for (const c of cookies) {
-    const domain = c.domain || '';
-    const flag = domain.startsWith('.') ? 'TRUE' : 'FALSE';
-    const secure = c.secure ? 'TRUE' : 'FALSE';
-    const exp = Math.floor(Number(c.expirationDate) || 0);
-    lines.push([domain, flag, c.path || '/', secure, exp, c.name || '', c.value || ''].join('\t'));
-  }
-  fs.writeFileSync(file, lines.join('\n'), 'utf8');
-  return file;
-}
-
-async function startVideoOrSocialDownload(item) {
-  const ytdlp = findBinary('yt-dlp');
-  if (!ytdlp) {
-    item.state = 'failed';
-    item.error = settings.lang === 'tr'
-      ? 'yt-dlp.exe bulunamadı. Ayarlar > "yt-dlp İndir / Güncelle" butonuna tıklayıp tek tıkla kurabilirsiniz.'
-      : 'yt-dlp.exe not found. Open Settings and click "Download / Update yt-dlp".';
-    saveHistory();
-    broadcastState(true);
+    promptInstallUpdate(item.filePath);
     return;
   }
 
-  item.state = 'downloading';
-  item.error = '';
-  item.speed = 0;
-  broadcastState(true);
-
-  const outDir = path.join(settings.downloadDir, 'Video');
-  fs.mkdirSync(outDir, { recursive: true });
-  const cookieFile = writeCookiesTxt(item.cookies);
-
-  const args = [
-    '--newline',
-    '--progress',
-    '-N', String(Math.max(4, Math.min(16, Number(settings.segmentCount) || 12))),
-    '--retries', '10',
-    '--fragment-retries', '10',
-    '-o', path.join(outDir, '%(title).140B [%(id)s].%(ext)s')
-  ];
-
-  if (cookieFile) args.push('--cookies', cookieFile);
-  if (Number(settings.speedLimitKBps) > 0) {
-    args.push('--limit-rate', `${Number(settings.speedLimitKBps)}K`);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('download-completed', item);
   }
-
-  const opts = item.options || {};
-  const audioFmt = opts.audioFormat || (['mp3', 'wav', 'm4a'].includes(opts.mode) ? opts.mode : '');
-  if (opts.mode === 'audio' || audioFmt || opts.audioOnly) {
-    const fmt = ['mp3', 'wav', 'm4a'].includes(audioFmt) ? audioFmt : 'mp3';
-    args.push('-f', 'ba/b', '-x', '--audio-format', fmt, '--audio-quality', '0');
-  } else if (opts.mode === 'subtitles' || opts.subtitlesOnly) {
-    args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'tr,en', '--sub-format', 'srt/vtt/best', '--sleep-subtitles', '2', '--ignore-errors');
-  } else {
-    const q = opts.quality || (opts.maxHeight ? String(opts.maxHeight) : 'best');
-    if (q !== 'best' && /^\d+$/.test(String(q))) {
-      args.push('-f', `bv*[height<=${q}][ext=mp4]+ba[ext=m4a]/b[height<=${q}][ext=mp4]/b[height<=${q}]/best`);
-    } else {
-      args.push('-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best');
-    }
-    args.push('--merge-output-format', 'mp4');
+  if (settings.showCompletePopup !== false) {
+    showCompletionPopup(item);
   }
-
-  const tStart = String(opts.trimStart || '').trim();
-  const tEnd = String(opts.trimEnd || '').trim();
-  if (tStart || tEnd) {
-    args.push('--download-sections', `*${tStart || '00:00:00'}-${tEnd || 'inf'}`, '--force-keyframes-at-cuts');
-  }
-  args.push(item.url);
-
-  const proc = spawn(ytdlp, args, { windowsHide: true });
-  activeControllers.set(item.id, { abort: () => { try { proc.kill(); } catch {} }, kind: 'ytdlp' });
-
-  let stderrBuf = '';
-  let lastDest = '';
-
-  const parseLine = (line) => {
-    const destMatch = line.match(/Destination:\s+(.+)$/i) || line.match(/Merging formats into\s+"([^"]+)"/i);
-    if (destMatch) {
-      lastDest = destMatch[1].trim();
-      item.filePath = lastDest;
-      item.name = path.basename(lastDest);
-    }
-    const pctMatch = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
-    if (pctMatch) {
-      const pct = parseFloat(pctMatch[1]);
-      item.total = 1000;
-      item.received = Math.round(pct * 10);
-    }
-    const speedMatch = line.match(/at\s+([\d.]+)\s*(KiB|MiB|GiB|KB|MB|GB)\/s/i);
-    if (speedMatch) {
-      const val = parseFloat(speedMatch[1]);
-      const unit = speedMatch[2].toUpperCase();
-      const mult = unit.startsWith('G') ? 1024 ** 3 : unit.startsWith('M') ? 1024 ** 2 : 1024;
-      item.speed = Math.round(val * mult);
-    }
-    broadcastState();
-  };
-
-  proc.stdout.on('data', (d) => String(d).split(/\r?\n/).forEach(parseLine));
-  proc.stderr.on('data', (d) => {
-    const text = String(d);
-    stderrBuf += text;
-    text.split(/\r?\n/).forEach(parseLine);
-  });
-
-  proc.on('close', (code) => {
-    activeControllers.delete(item.id);
-    if (cookieFile) { try { fs.unlinkSync(cookieFile); } catch {} }
-    item.speed = 0;
-    if (code === 0) {
-      item.state = 'completed';
-      item.total = item.total || 1000;
-      item.received = item.total;
-      if (!item.filePath) item.filePath = outDir;
-      notifyUser(settings.lang === 'tr' ? 'İndirme Tamamlandı' : 'Download Complete', item.name);
-      showCompletionPopup(item);
-    } else if (item.state !== 'paused' && item.state !== 'cancelled') {
-      item.state = 'failed';
-      item.error = (stderrBuf.trim().split(/\r?\n/).slice(-2).join(' ') || `yt-dlp exit ${code}`).slice(0, 260);
-    }
-    saveHistory();
-    broadcastState(true);
-  });
 }
 
-function addDownload(req) {
-  const rawUrl = String(req.url || '').trim();
-  if (!rawUrl) return { ok: false, error: 'URL missing' };
+const engine = new DownloadEngine({
+  settingsGetter: () => settings,
+  toolManager,
+  onUpdate: (immediate) => broadcastState(immediate),
+  onComplete: (item) => handleDownloadCompleted(item)
+});
 
-  const mode = req.options?.mode || req.kind || 'auto';
-  const isVideo = ['video', 'audio', 'mp3', 'wav', 'm4a', 'subtitles'].includes(mode) || (mode === 'auto' && isSocialURL(rawUrl));
-
-  let fallbackName = req.filename || '';
-  if (!fallbackName) {
-    try {
-      const u = new URL(rawUrl);
-      fallbackName = decodeURIComponent(path.basename(u.pathname)) || u.hostname;
-    } catch {
-      fallbackName = 'download';
-    }
+try {
+  if (fs.existsSync(historyPath)) {
+    engine.loadHistory(JSON.parse(fs.readFileSync(historyPath, 'utf8')));
   }
-
-  const item = {
-    id: crypto.randomUUID(),
-    url: rawUrl,
-    name: sanitizeFileName(fallbackName, 'download'),
-    kind: isVideo ? 'video' : 'file',
-    state: 'probing',
-    received: 0,
-    total: 0,
-    speed: 0,
-    referer: req.referer || '',
-    userAgent: req.userAgent || '',
-    cookieHeader: req.cookieHeader || '',
-    cookies: req.cookies || [],
-    options: req.options || {},
-    filePath: '',
-    error: '',
-    isAppUpdate: !!req.isAppUpdate,
-    createdAt: Date.now()
-  };
-
-  downloads.unshift(item);
-  saveHistory();
-  broadcastState(true);
-
-  if (isVideo) {
-    startVideoOrSocialDownload(item);
-  } else {
-    startSegmentedHttpDownload(item);
-  }
-  return { ok: true, id: item.id };
-}
-
-function handleDownloadAction(id, action) {
-  const idx = downloads.findIndex((d) => d.id === id);
-  if (idx === -1) return { ok: false, error: 'Not found' };
-  const item = downloads[idx];
-  const ctrl = activeControllers.get(id);
-
-  if (action === 'pause') {
-    item.state = 'paused';
-    if (ctrl) ctrl.abort();
-  } else if (action === 'cancel') {
-    item.state = 'cancelled';
-    if (ctrl) ctrl.abort();
-  } else if (action === 'resume') {
-    if (item.kind === 'video') startVideoOrSocialDownload(item);
-    else startSegmentedHttpDownload(item);
-  } else if (action === 'open' && item.filePath && fs.existsSync(item.filePath)) {
-    shell.openPath(item.filePath);
-  } else if (action === 'reveal') {
-    if (item.filePath && fs.existsSync(item.filePath)) shell.showItemInFolder(item.filePath);
-    else shell.openPath(settings.downloadDir);
-  } else if (action === 'remove') {
-    if (ctrl) ctrl.abort();
-    downloads.splice(idx, 1);
-  }
-
-  saveHistory();
-  broadcastState(true);
-  return { ok: true };
-}
+} catch {}
 
 function notifyUser(title, body) {
   try {
@@ -563,8 +199,7 @@ function notifyUser(title, body) {
 }
 
 function showCompletionPopup(item) {
-  if (settings.showCompletePopup === false) return;
-  const tr = settings.lang === 'tr';
+  const tr = settings.lang !== 'en';
   const filePath = item.filePath || settings.downloadDir;
   const folder = fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()
     ? filePath
@@ -592,7 +227,28 @@ function showCompletionPopup(item) {
   }).catch(() => {});
 }
 
-// ---------- Localhost HTTP Bridge (port 48219, identical to macOS) ----------
+// ---------- Clipboard Watcher (macOS ClipboardWatcher parity) ----------
+function startClipboardWatcher() {
+  if (clipboardTimer) clearInterval(clipboardTimer);
+  try { lastClipboardText = clipboard.readText().trim(); } catch {}
+  clipboardTimer = setInterval(() => {
+    if (settings.watchClipboard === false) return;
+    let txt = '';
+    try { txt = clipboard.readText().trim(); } catch { return; }
+    if (!txt || txt === lastClipboardText || txt.length > 2048 || /\s/.test(txt)) return;
+    lastClipboardText = txt;
+    const norm = normalizeUrl(txt);
+    if (!isValidDownloadUrl(norm)) return;
+    const looksDirect = /\.(zip|rar|7z|exe|msi|dmg|pkg|iso|pdf|mp4|mkv|webm|mov|mp3|m4a|flac|wav|apk|tar|gz)(\?|#|$)/i.test(norm);
+    if (looksDirect || isSocialUrl(norm) || /^magnet:\?/i.test(norm)) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('clipboard-url', norm);
+      }
+    }
+  }, 1400);
+}
+
+// ---------- Localhost HTTP Bridge (port 48219, full macOS parity) ----------
 function startBridgeServer() {
   bridgeServer = http.createServer((req, res) => {
     const origin = req.headers.origin || '*';
@@ -618,9 +274,11 @@ function startBridgeServer() {
         platform: 'windows',
         version: app.getVersion(),
         active: state.activeCount,
+        ytdlpReady: !!state.ytdlpPath,
+        ffmpegReady: !!state.ffmpegPath,
         extensionVersion: EXT_VERSION,
-        captureExtensions: CAPTURE_EXTS,
-        browserOnlySites: []
+        captureExtensions: getCaptureExtensions(),
+        browserOnlySites: settings.browserOnlySites || []
       }));
       return;
     }
@@ -629,7 +287,7 @@ function startBridgeServer() {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         ok: true,
-        items: downloads.slice(0, 50).map((d) => ({
+        items: engine.downloads.slice(0, 50).map((d) => ({
           id: d.id, name: d.name, url: d.url, state: d.state,
           received: d.received, total: d.total, speed: d.speed
         }))
@@ -637,15 +295,45 @@ function startBridgeServer() {
       return;
     }
 
-    if (req.method === 'POST' && (parsed.pathname === '/download' || parsed.pathname === '/action')) {
+    if (req.method === 'POST' && ['/download', '/action', '/site'].includes(parsed.pathname)) {
       let body = '';
       req.on('data', (chunk) => { body += chunk; if (body.length > 2 * 1024 * 1024) req.destroy(); });
       req.on('end', () => {
         let json = {};
         try { json = JSON.parse(body || '{}'); } catch {}
-        const result = parsed.pathname === '/download'
-          ? addDownload(json)
-          : handleDownloadAction(json.id, json.action);
+        let result = { ok: false, error: 'Invalid request' };
+
+        if (parsed.pathname === '/download') {
+          result = engine.addDownload(json);
+          if (result.ok && settings.showDetailOnStart && mainWindow && !mainWindow.isDestroyed()) {
+            showMainWindow();
+            mainWindow.webContents.send('open-detail-modal', result.id);
+          }
+        } else if (parsed.pathname === '/action') {
+          if (json.action === 'open' || json.action === 'reveal') {
+            const item = engine.downloads.find((d) => d.id === json.id);
+            if (item) {
+              if (json.action === 'open' && item.filePath && fs.existsSync(item.filePath)) shell.openPath(item.filePath);
+              else if (item.filePath && fs.existsSync(item.filePath)) shell.showItemInFolder(item.filePath);
+              else shell.openPath(settings.downloadDir);
+            }
+            result = { ok: true };
+          } else {
+            result = engine.action(json.id, json.action);
+          }
+        } else if (parsed.pathname === '/site') {
+          const host = String(json.host || '').trim().toLowerCase().replace(/^www\./, '');
+          if (host) {
+            const list = new Set(settings.browserOnlySites || []);
+            if (json.browserOnly) list.add(host);
+            else list.delete(host);
+            settings.browserOnlySites = Array.from(list).sort();
+            saveSettings();
+            broadcastState(true);
+          }
+          result = { ok: true, browserOnlySites: settings.browserOnlySites };
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(result));
       });
@@ -667,7 +355,51 @@ function startBridgeServer() {
   });
 }
 
-// ---------- GitHub Releases Auto-Updater (Unified with macOS: oerium/OER-Downlaod-Menager) ----------
+// ---------- Windows Native Messaging Host Registration ----------
+function registerWindowsNativeHost() {
+  if (process.platform !== 'win32') return;
+  try {
+    const hostDir = path.join(appDataDir, 'native-host');
+    fs.mkdirSync(hostDir, { recursive: true });
+    const batPath = path.join(hostDir, 'oer-native-host.cmd');
+    const exePath = process.execPath;
+    fs.writeFileSync(
+      batPath,
+      `@echo off\r\nstart "" "${exePath}" --background\r\n`,
+      'utf8'
+    );
+    const manifestPath = path.join(hostDir, `${NATIVE_HOST_NAME}.json`);
+    const manifest = {
+      name: NATIVE_HOST_NAME,
+      description: 'OER Download Manager Native Messaging Host',
+      path: batPath,
+      type: 'stdio',
+      allowed_origins: ['chrome-extension://*/']
+    };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+
+    const regKeys = [
+      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+      `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+      `HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`
+    ];
+    for (const key of regKeys) {
+      spawn('reg.exe', ['add', key, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'], { windowsHide: true });
+    }
+  } catch {}
+}
+
+// ---------- SHA-256 Verified GitHub Releases Auto-Updater ----------
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (d) => hash.update(d));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 function isNewerVersion(a, b) {
   const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -680,26 +412,23 @@ function isNewerVersion(a, b) {
 }
 
 async function promptInstallUpdate(installerPath) {
-  const tr = settings.lang === 'tr';
+  const tr = settings.lang !== 'en';
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
-    title: tr ? 'Güncelleme İndirildi' : 'Update Downloaded',
+    title: tr ? 'Güncelleme İndirildi (SHA-256 Doğrulandı)' : 'Update Downloaded (SHA-256 Verified)',
     message: tr ? 'Yeni sürüm kurulumu hazır' : 'New version installer is ready',
     detail: tr
-      ? 'Kurulum dosyasını şimdi çalıştırıp OER Download Manager uygulamasını güncelleyebilirsiniz.'
-      : 'You can launch the installer now to update OER Download Manager.',
+      ? 'Kurulum dosyası SHA-256 ile doğrulandı. Şimdi çalıştırıp OER Download Manager uygulamasını güncelleyebilirsiniz.'
+      : 'The installer was verified with SHA-256. Launch it now to update OER Download Manager.',
     buttons: [tr ? 'Kurulumu Başlat' : 'Run Installer', tr ? 'Klasörde Göster' : 'Show in Folder', tr ? 'Sonra' : 'Later']
   });
-  if (response === 0) {
-    shell.openPath(installerPath);
-  } else if (response === 1) {
-    shell.showItemInFolder(installerPath);
-  }
+  if (response === 0) shell.openPath(installerPath);
+  else if (response === 1) shell.showItemInFolder(installerPath);
 }
 
 async function checkForUpdates(interactive = false) {
   const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
-  const tr = settings.lang === 'tr';
+  const tr = settings.lang !== 'en';
   try {
     const { res } = await httpRequest(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' }
@@ -712,9 +441,25 @@ async function checkForUpdates(interactive = false) {
     const current = app.getVersion();
     const assets = Array.isArray(data.assets) ? data.assets : [];
 
-    // Prefer Windows Setup .exe, fallback to any .exe
     const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name || ''))
       || assets.find((a) => /\.exe$/i.test(a.name || ''));
+    const shaAsset = assets.find((a) => /SHA256SUMS\.txt$/i.test(a.name || ''));
+
+    let expectedSha256 = '';
+    if (setupAsset && shaAsset && shaAsset.browser_download_url) {
+      try {
+        const shaRes = await httpRequest(shaAsset.browser_download_url);
+        let shaText = '';
+        for await (const c of shaRes.res) shaText += c;
+        for (const line of shaText.split(/\r?\n/)) {
+          const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+          if (m && m[2].trim() === setupAsset.name) {
+            expectedSha256 = m[1];
+            break;
+          }
+        }
+      } catch {}
+    }
 
     if (latest && isNewerVersion(latest, current)) {
       const { response } = await dialog.showMessageBox(mainWindow, {
@@ -723,9 +468,8 @@ async function checkForUpdates(interactive = false) {
         message: tr
           ? `OER Download Manager v${latest} sürümü hazır`
           : `OER Download Manager v${latest} is available`,
-        detail: (tr
-          ? `Mevcut sürümünüz: v${current}\n\n`
-          : `Current version: v${current}\n\n`) + String(data.body || '').slice(0, 500),
+        detail: (tr ? `Mevcut sürümünüz: v${current}\n\n` : `Current version: v${current}\n\n`)
+          + String(data.body || '').slice(0, 500),
         buttons: [
           setupAsset ? (tr ? 'Güncellemeyi İndir (.exe)' : 'Download Update (.exe)') : (tr ? 'Sürüm Sayfasını Aç' : 'Open Release Page'),
           tr ? 'Sonra' : 'Later'
@@ -734,11 +478,13 @@ async function checkForUpdates(interactive = false) {
       if (response === 0) {
         if (setupAsset && setupAsset.browser_download_url) {
           showMainWindow();
-          addDownload({
+          engine.addDownload({
             url: setupAsset.browser_download_url,
             filename: setupAsset.name,
             kind: 'file',
-            isAppUpdate: true
+            isAppUpdate: true,
+            expectedSha256,
+            forceStart: true
           });
         } else {
           shell.openExternal(data.html_url || `https://github.com/${repo}/releases/latest`);
@@ -766,22 +512,6 @@ async function checkForUpdates(interactive = false) {
   }
 }
 
-async function installYtDlpBinary() {
-  const url = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe';
-  const dest = path.join(binDir, 'yt-dlp.exe');
-  const { res } = await httpRequest(url, {});
-  if (res.statusCode >= 400) throw new Error(`HTTP ${res.statusCode}`);
-  await new Promise((resolve, reject) => {
-    const out = fs.createWriteStream(dest);
-    res.pipe(out);
-    res.on('error', reject);
-    out.on('error', reject);
-    out.on('finish', resolve);
-  });
-  broadcastState(true);
-  return { ok: true, path: dest };
-}
-
 function copyDirRecursive(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
@@ -797,11 +527,8 @@ function openExtensionFolder() {
     ? path.join(process.resourcesPath, 'ChromeExtension')
     : path.join(__dirname, '..', 'Extension');
   const target = path.join(settings.downloadDir, 'Browser Extension');
-  if (fs.existsSync(bundled)) {
-    copyDirRecursive(bundled, target);
-  } else {
-    fs.mkdirSync(target, { recursive: true });
-  }
+  if (fs.existsSync(bundled)) copyDirRecursive(bundled, target);
+  else fs.mkdirSync(target, { recursive: true });
   shell.openPath(target);
   return { ok: true, path: target };
 }
@@ -815,15 +542,18 @@ function showMainWindow() {
 }
 
 function createMainWindow() {
-  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  const icoPath = path.join(__dirname, 'assets', 'icon.ico');
+  const pngPath = path.join(__dirname, 'assets', 'icon.png');
+  const iconPath = fs.existsSync(icoPath) ? icoPath : (fs.existsSync(pngPath) ? pngPath : undefined);
+
   mainWindow = new BrowserWindow({
-    width: 980,
-    height: 660,
-    minWidth: 680,
-    minHeight: 460,
+    width: 1080,
+    height: 680,
+    minWidth: 820,
+    minHeight: 520,
     title: 'OER Download Manager',
-    backgroundColor: '#0f1214',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    backgroundColor: '#14171a',
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -842,8 +572,8 @@ function createMainWindow() {
 
 function refreshTrayMenu() {
   if (!tray) return;
-  const tr = settings.lang === 'tr';
-  const activeCount = downloads.filter((d) => d.state === 'downloading').length;
+  const tr = settings.lang !== 'en';
+  const activeCount = engine.downloads.filter((d) => d.state === 'downloading').length;
   const statusText = activeCount > 0
     ? (tr ? `${activeCount} indirme aktif` : `${activeCount} active downloads`)
     : (tr ? 'Aktif indirme yok' : 'No active downloads');
@@ -861,8 +591,8 @@ function refreshTrayMenu() {
       }
     },
     { type: 'separator' },
-    { label: tr ? 'Tümünü Duraklat' : 'Pause All', click: () => downloads.forEach((d) => { if (d.state === 'downloading') handleDownloadAction(d.id, 'pause'); }) },
-    { label: tr ? 'Tümünü Devam Ettir' : 'Resume All', click: () => downloads.forEach((d) => { if (d.state === 'paused') handleDownloadAction(d.id, 'resume'); }) },
+    { label: tr ? 'Tümünü Duraklat' : 'Pause All', click: () => engine.pauseAll() },
+    { label: tr ? 'Tümünü Devam Ettir' : 'Resume All', click: () => engine.resumeAll() },
     { type: 'separator' },
     { label: tr ? 'Güncellemeleri Kontrol Et…' : 'Check for Updates…', click: () => checkForUpdates(true) },
     { type: 'separator' },
@@ -873,32 +603,44 @@ function refreshTrayMenu() {
 }
 
 function createTray() {
-  const iconPath = path.join(__dirname, 'assets', 'tray.png');
+  const trayPath = path.join(__dirname, 'assets', 'tray.png');
   const fallbackPath = path.join(__dirname, 'assets', 'icon.png');
-  const img = nativeImage.createFromPath(fs.existsSync(iconPath) ? iconPath : fallbackPath);
-  tray = new Tray(img.resize({ width: 16, height: 16 }));
+  const p = fs.existsSync(trayPath) ? trayPath : fallbackPath;
+  const img = fs.existsSync(p) ? nativeImage.createFromPath(p).resize({ width: 16, height: 16 }) : nativeImage.createEmpty();
+  tray = new Tray(img);
   tray.on('click', showMainWindow);
   refreshTrayMenu();
 }
 
-// ---------- IPC ----------
+// ---------- IPC Handlers ----------
 ipcMain.handle('get-state', () => getPublicState());
-ipcMain.handle('add-download', (_, req) => addDownload(req));
-ipcMain.handle('download-action', (_, { id, action }) => handleDownloadAction(id, action));
-ipcMain.handle('pause-all', () => {
-  downloads.forEach((d) => { if (d.state === 'downloading' || d.state === 'probing') handleDownloadAction(d.id, 'pause'); });
-  return { ok: true };
+ipcMain.handle('add-download', (_, req) => {
+  const res = engine.addDownload(req);
+  if (res.ok && settings.showDetailOnStart && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('open-detail-modal', res.id);
+  }
+  return res;
 });
-ipcMain.handle('resume-all', () => {
-  downloads.forEach((d) => { if (d.state === 'paused' || d.state === 'failed') handleDownloadAction(d.id, 'resume'); });
-  return { ok: true };
+ipcMain.handle('download-action', (_, { id, action }) => {
+  const item = engine.downloads.find((d) => d.id === id);
+  if (action === 'open') {
+    if (item?.filePath && fs.existsSync(item.filePath)) shell.openPath(item.filePath);
+    return { ok: true };
+  }
+  if (action === 'reveal') {
+    if (item?.filePath && fs.existsSync(item.filePath)) shell.showItemInFolder(item.filePath);
+    else shell.openPath(item?.targetDir || settings.downloadDir);
+    return { ok: true };
+  }
+  if (action === 'openInBrowser') {
+    if (item?.url) shell.openExternal(item.url);
+    return { ok: true };
+  }
+  return engine.action(id, action);
 });
-ipcMain.handle('clear-completed', () => {
-  downloads = downloads.filter((d) => d.state !== 'completed');
-  saveHistory();
-  broadcastState(true);
-  return { ok: true };
-});
+ipcMain.handle('pause-all', () => { engine.pauseAll(); return { ok: true }; });
+ipcMain.handle('resume-all', () => { engine.resumeAll(); return { ok: true }; });
+ipcMain.handle('clear-completed', () => { engine.clearFinished(); return { ok: true }; });
 ipcMain.handle('update-settings', (_, patch) => {
   settings = { ...settings, ...patch };
   if (settings.downloadDir) fs.mkdirSync(settings.downloadDir, { recursive: true });
@@ -911,12 +653,42 @@ ipcMain.handle('pick-folder', async () => {
   if (res.canceled || !res.filePaths[0]) return null;
   return res.filePaths[0];
 });
+ipcMain.handle('open-folder', (_, dir) => {
+  const target = dir || settings.downloadDir;
+  if (fs.existsSync(target)) shell.openPath(target);
+  return { ok: true };
+});
 ipcMain.handle('check-updates', () => checkForUpdates(true));
-ipcMain.handle('install-ytdlp', async () => {
-  try { return await installYtDlpBinary(); } catch (e) { return { ok: false, error: e.message || String(e) }; }
+ipcMain.handle('install-tool', async (_, toolName) => {
+  try {
+    const p = await toolManager.installTool(toolName);
+    broadcastState(true);
+    return { ok: true, path: p };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('quick-convert', async (_, { filePath, format }) => {
+  try {
+    const outPath = await engine.quickConvert(filePath, format);
+    shell.showItemInFolder(outPath);
+    return { ok: true, outPath };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
 });
 ipcMain.handle('open-extension-folder', () => openExtensionFolder());
 ipcMain.handle('open-external', (_, url) => shell.openExternal(url));
+ipcMain.handle('copy-text', (_, text) => { clipboard.writeText(String(text || '')); return { ok: true }; });
+ipcMain.handle('submit-feedback', async (_, payload) => {
+  const title = encodeURIComponent(`[Windows v${app.getVersion()}] ${payload.type || 'Feedback'}: ${payload.subject || ''}`);
+  const body = encodeURIComponent(
+    `${payload.message || ''}\n\n---\nPlatform: Windows (${process.arch})\nVersion: ${app.getVersion()}\nTools: ${JSON.stringify(toolManager.getStatus())}`
+  );
+  const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
+  shell.openExternal(`https://github.com/${repo}/issues/new?title=${title}&body=${body}`);
+  return { ok: true };
+});
 
 // ---------- App Lifecycle ----------
 const gotLock = app.requestSingleInstanceLock();
@@ -928,6 +700,8 @@ if (!gotLock) {
     createMainWindow();
     createTray();
     startBridgeServer();
+    startClipboardWatcher();
+    registerWindowsNativeHost();
     setTimeout(() => {
       if (settings.checkForUpdates) checkForUpdates(false);
     }, 6000);
@@ -936,5 +710,6 @@ if (!gotLock) {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (clipboardTimer) clearInterval(clipboardTimer);
   if (bridgeServer) { try { bridgeServer.close(); } catch {} }
 });

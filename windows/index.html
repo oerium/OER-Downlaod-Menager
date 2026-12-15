@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" data-theme="dark" data-accent="emerald">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,101 +7,260 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-icon">↓</div>
-        <div>
-          <div class="brand-title">
-            <span>OER Download Manager</span>
-            <span class="version-pill" id="versionPill">v1.0.0</span>
+  <div class="split-shell">
+    <!-- Left Sidebar (macOS NavigationSplitView parity) -->
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-heading" data-i18n="library">Kütüphane</div>
+        <button class="side-item active" data-filter="all" id="sideAll">
+          <span class="side-caret" id="catCaret">▾</span>
+          <span class="side-ico">📥</span>
+          <span class="side-label" data-i18n="all">Tümü</span>
+          <span class="side-badge" id="cnt-all">0</span>
+        </button>
+        <div class="side-group" id="categoryGroup">
+          <button class="side-item sub" data-filter="cat:image">
+            <span class="side-ico">🖼</span>
+            <span class="side-label" data-i18n="cat_image">Resimler</span>
+            <span class="side-badge" id="cnt-image">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:music">
+            <span class="side-ico">🎵</span>
+            <span class="side-label" data-i18n="cat_music">Müzikler</span>
+            <span class="side-badge" id="cnt-music">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:video">
+            <span class="side-ico">🎬</span>
+            <span class="side-label" data-i18n="cat_video">Videolar</span>
+            <span class="side-badge" id="cnt-video">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:apps">
+            <span class="side-ico">📦</span>
+            <span class="side-label" data-i18n="cat_apps">Uygulamalar</span>
+            <span class="side-badge" id="cnt-apps">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:document">
+            <span class="side-ico">📄</span>
+            <span class="side-label" data-i18n="cat_document">Belgeler</span>
+            <span class="side-badge" id="cnt-document">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:compressed">
+            <span class="side-ico">🗜</span>
+            <span class="side-label" data-i18n="cat_compressed">Arşivler</span>
+            <span class="side-badge" id="cnt-compressed">0</span>
+          </button>
+          <button class="side-item sub" data-filter="cat:other">
+            <span class="side-ico">📁</span>
+            <span class="side-label" data-i18n="cat_other">Diğer</span>
+            <span class="side-badge" id="cnt-other">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-heading" data-i18n="statusHeading">Durum</div>
+        <button class="side-item" data-filter="finished">
+          <span class="side-ico">✅</span>
+          <span class="side-label" data-i18n="finished">Tamamlananlar</span>
+          <span class="side-badge" id="cnt-finished">0</span>
+        </button>
+        <button class="side-item" data-filter="unfinished">
+          <span class="side-ico">⏳</span>
+          <span class="side-label" data-i18n="unfinished">Devam Edenler</span>
+          <span class="side-badge" id="cnt-unfinished">0</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Detail Pane -->
+    <div class="main-pane">
+      <!-- Window Toolbar (macOS Toolbar parity) -->
+      <div class="win-toolbar">
+        <div class="toolbar-actions">
+          <button class="tb-btn" id="tbAddBtn" title="Ctrl+N"><span>＋</span><span data-i18n="tbAdd">URL Ekle</span></button>
+          <button class="tb-btn" id="tbResumeAllBtn"><span>▶</span><span data-i18n="tbStart">Başlat</span></button>
+          <button class="tb-btn" id="tbPauseAllBtn"><span>■</span><span data-i18n="tbStop">Durdur</span></button>
+          <button class="tb-btn" id="tbClearBtn"><span>🗑</span><span data-i18n="tbClear">Temizle</span></button>
+          <button class="tb-btn" id="tbSettingsBtn" title="Ctrl+,"><span>⚙</span><span data-i18n="settings">Ayarlar</span></button>
+        </div>
+        <div class="toolbar-right">
+          <input class="search-box" id="searchInput" type="search" placeholder="Listede ara" />
+        </div>
+      </div>
+
+      <!-- OER Emerald Studio Header Banner -->
+      <header class="oer-header">
+        <div class="brand-block">
+          <div class="brand-icon">↓</div>
+          <div class="brand-texts">
+            <div class="brand-title-row">
+              <span class="brand-name">OER Download Manager</span>
+              <span class="version-pill" id="versionPill">v1.2.1</span>
+            </div>
+            <div class="bridge-sub">
+              <span class="dot" id="bridgeDot"></span>
+              <span id="bridgeSubLabel">Tarayıcı Köprüsü Aktif · 10+ Platform</span>
+            </div>
           </div>
-          <div class="bridge-sub">
-            <span class="dot" id="bridgeDot"></span>
-            <span id="bridgeLabel">Tarayıcı Köprüsü Aktif (127.0.0.1:48219)</span>
+        </div>
+
+        <div class="stat-pills">
+          <div class="stat-pill">
+            <span class="pill-ico">⚡</span>
+            <div>
+              <div class="pill-title" data-i18n="active">Aktif</div>
+              <div class="pill-val" id="statActive">0</div>
+            </div>
+          </div>
+          <div class="stat-pill">
+            <span class="pill-ico">⏱</span>
+            <div>
+              <div class="pill-title" data-i18n="speed">Hız</div>
+              <div class="pill-val" id="statSpeed">0 KB/s</div>
+            </div>
+          </div>
+          <div class="stat-pill">
+            <span class="pill-ico">✓</span>
+            <div>
+              <div class="pill-title" data-i18n="done">Biten</div>
+              <div class="pill-val" id="statDone">0</div>
+            </div>
           </div>
         </div>
+
+        <button class="primary-cta" id="newBtn">
+          <span>＋</span>
+          <span data-i18n="newDownload">Yeni İndirme</span>
+        </button>
+      </header>
+
+      <!-- Clipboard Banner -->
+      <div class="clipboard-bar" id="clipboardBar" hidden>
+        <span class="cb-text" id="clipboardText"></span>
+        <div class="cb-actions">
+          <button class="primary sm" id="cbDownloadBtn" data-i18n="download">İndir</button>
+          <button class="sm" id="cbDismissBtn" data-i18n="dismiss">Kapat</button>
+        </div>
       </div>
 
-      <div class="stats-row">
-        <div class="stat-chip">
-          <span class="label" data-i18n="active">Aktif</span>
-          <span class="val" id="statActive">0</span>
+      <!-- Table / Empty State -->
+      <main class="content-area" id="contentArea">
+        <div class="table-wrap" id="tableWrap" hidden>
+          <table class="dl-table">
+            <thead>
+              <tr>
+                <th data-sort="name" class="col-name"><span data-i18n="colName">Ad</span> <span class="sort-ind" id="sort-name"></span></th>
+                <th data-sort="total" class="col-size"><span data-i18n="colSize">Boyut</span> <span class="sort-ind" id="sort-total"></span></th>
+                <th data-sort="state" class="col-status"><span data-i18n="colStatus">Durum</span> <span class="sort-ind" id="sort-state"></span></th>
+                <th data-sort="speed" class="col-speed"><span data-i18n="colSpeed">Hız</span> <span class="sort-ind" id="sort-speed"></span></th>
+                <th class="col-eta"><span data-i18n="colEta">Kalan Süre</span></th>
+                <th data-sort="createdAt" class="col-date"><span data-i18n="colDate">Tarih</span> <span class="sort-ind" id="sort-createdAt">▾</span></th>
+              </tr>
+            </thead>
+            <tbody id="downloadTbody"></tbody>
+          </table>
         </div>
-        <div class="stat-chip">
-          <span class="label" data-i18n="speed">Hız</span>
-          <span class="val" id="statSpeed">0 KB/s</span>
-        </div>
-        <div class="stat-chip">
-          <span class="label" data-i18n="done">Biten</span>
-          <span class="val" id="statDone">0</span>
-        </div>
-      </div>
 
-      <div class="actions-row">
-        <button id="langBtn">TR → EN</button>
-        <button id="settingsBtn" data-i18n="settings">Ayarlar</button>
-        <button class="primary" id="newBtn" data-i18n="newDownload">+ Yeni İndirme</button>
-      </div>
-    </header>
+        <div class="empty-state" id="emptyState">
+          <div class="empty-circle">↓</div>
+          <h2 id="emptyTitle" data-i18n="emptyTitle">OER Download Manager Hazır</h2>
+          <p id="emptySub" data-i18n="emptySub">YouTube, Instagram veya herhangi bir indirme bağlantısını buraya bırakın ya da Ctrl+N ile ekleyin.</p>
+          <div class="feature-badges" id="featureBadges">
+            <span class="f-badge">▶ YouTube 4K / MP3 / .SRT</span>
+            <span class="f-badge" data-i18n="badgeIg">📷 Instagram Reels & Profil</span>
+            <span class="f-badge" data-i18n="badgeTurbo">⚡ 16x Parçalı & Torrent</span>
+          </div>
+          <button class="primary-cta lg" id="emptyAddBtn">＋ <span data-i18n="startFirst">İlk İndirmeyi Başlat (Ctrl+N)</span></button>
+        </div>
+      </main>
 
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <button id="pauseAllBtn" data-i18n="pauseAll">Tümünü Duraklat</button>
-        <button id="resumeAllBtn" data-i18n="resumeAll">Tümünü Devam Ettir</button>
-        <button id="clearDoneBtn" data-i18n="clearDone">Bitenleri Temizle</button>
-        <button id="extBtn" data-i18n="extBtn">Tarayıcı Eklentisi</button>
-        <button id="updateBtn" data-i18n="checkUpdates">Güncelleme Kontrol Et</button>
-      </div>
-      <input class="search-box" id="searchInput" type="text" placeholder="Listede ara..." />
+      <!-- Bottom Status Bar -->
+      <footer class="status-bar">
+        <div class="sb-left">
+          <span class="dot" id="sbDot"></span>
+          <span id="sbBridgeText">Tarayıcı köprüsü aktif (Port 48219)</span>
+        </div>
+        <div class="sb-right">
+          <span id="sbUnfinished">0</span>
+          <span class="sb-sep">·</span>
+          <span id="sbSpeed">0 KB/s</span>
+        </div>
+      </footer>
     </div>
-
-    <main class="list-wrap" id="downloadList"></main>
   </div>
 
-  <!-- Yeni İndirme Modalı -->
+  <!-- Row Context Menu -->
+  <div class="context-menu" id="ctxMenu" hidden></div>
+
+  <!-- Add Download Modal (macOS AddDownloadView parity) -->
   <div class="modal-backdrop" id="addModal">
-    <div class="modal">
-      <h2 data-i18n="addTitle">Yeni İndirme Ekle</h2>
-      <div class="field">
-        <label data-i18n="urlLabel">Bağlantı (URL) — Direkt dosya, YouTube, Instagram, X, TikTok, Vimeo, Facebook, LinkedIn, Behance, Pinterest, Reddit, Twitch</label>
-        <textarea id="urlInput" rows="3" placeholder="https://..."></textarea>
+    <div class="modal modal-add">
+      <div class="modal-header">
+        <h2 data-i18n="addTitle">Yeni İndirme</h2>
+        <span class="url-kind-tag" id="urlKindTag" hidden></span>
       </div>
-      <div class="row">
-        <div class="field">
-          <label data-i18n="modeLabel">İndirme Türü</label>
-          <select id="modeSelect">
-            <option value="auto" data-i18n="modeAuto">Otomatik Algıla</option>
-            <option value="file" data-i18n="modeFile">Çok Parçalı Dosya (Turbo)</option>
-            <option value="video" data-i18n="modeVideo">Video / Sosyal Medya (MP4)</option>
-            <option value="mp3" data-i18n="modeMp3">Hızlı Dönüştür: MP3 (Ses)</option>
-            <option value="wav" data-i18n="modeWav">Hızlı Dönüştür: WAV (Kurgu Sesi)</option>
-            <option value="m4a" data-i18n="modeM4a">Hızlı Dönüştür: M4A (AAC)</option>
-            <option value="subtitles" data-i18n="modeSub">Altyazı (.SRT)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label data-i18n="qualityLabel">Kalite</label>
-          <select id="qualitySelect">
-            <option value="best">En İyi (Best)</option>
-            <option value="2160">4K (2160p)</option>
-            <option value="1440">2K (1440p)</option>
-            <option value="1080">Full HD (1080p)</option>
-            <option value="720">HD (720p)</option>
-            <option value="480">480p</option>
-          </select>
+      <p class="modal-desc" data-i18n="addDesc">Her satıra bir HTTP(S), Instagram, YouTube, Playlist veya magnet bağlantısı yapıştırın.</p>
+      <textarea id="urlInput" class="mono-area" rows="3" placeholder="https://..."></textarea>
+      <div class="form-error" id="urlError" hidden></div>
+
+      <!-- Instagram 5-Mode Picker -->
+      <div class="studio-box" id="igBox" hidden>
+        <div class="studio-title" data-i18n="igModeTitle">Instagram İndirme Modu</div>
+        <div class="segmented" id="igModeSeg">
+          <button type="button" data-val="auto" class="active" data-i18n="igAuto">Otomatik</button>
+          <button type="button" data-val="reel" data-i18n="igReel">Reels / Video</button>
+          <button type="button" data-val="post" data-i18n="igPost">Fotoğraf / Carousel</button>
+          <button type="button" data-val="stories" data-i18n="igStories">Hikaye</button>
+          <button type="button" data-val="profile" data-i18n="igProfile">Tüm Profil</button>
         </div>
       </div>
-      <div class="row">
-        <div class="field">
-          <label data-i18n="trimStartLabel">Başlangıç (İsteğe Bağlı, örn. 01:15)</label>
-          <input type="text" id="trimStartInput" placeholder="00:00" />
+
+      <!-- YouTube & Video Studio Options -->
+      <div class="studio-box" id="ytBox">
+        <div class="studio-title" data-i18n="ytStudioTitle">YouTube & Video Stüdyo Seçenekleri</div>
+        <div class="segmented" id="ytActionSeg">
+          <button type="button" data-val="auto" class="active" data-i18n="modeAuto">Otomatik</button>
+          <button type="button" data-val="file" data-i18n="modeFile">Dosya</button>
+          <button type="button" data-val="video" data-i18n="modeVideo">Video (MP4)</button>
+          <button type="button" data-val="mp3">MP3</button>
+          <button type="button" data-val="wav">WAV</button>
+          <button type="button" data-val="m4a">M4A</button>
+          <button type="button" data-val="srt">.SRT</button>
+          <button type="button" data-val="thumbnail" data-i18n="modeThumb">Kapak</button>
         </div>
-        <div class="field">
-          <label data-i18n="trimEndLabel">Bitiş (İsteğe Bağlı, örn. 02:45)</label>
-          <input type="text" id="trimEndInput" placeholder="00:00" />
+        <div class="row mt-10" id="videoOptsRow">
+          <div class="field">
+            <label data-i18n="qualityLabel">Kalite</label>
+            <select id="qualitySelect">
+              <option value="best" data-i18n="qBest">En Yüksek</option>
+              <option value="2160">4K (2160p)</option>
+              <option value="1440">2K (1440p)</option>
+              <option value="1080" selected>Full HD (1080p)</option>
+              <option value="720">HD (720p)</option>
+              <option value="480">480p</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="subLangLabel">Altyazı Dilleri</label>
+            <input type="text" id="subLangInput" value="tr,en" />
+          </div>
+        </div>
+        <div class="row mt-8" id="trimRow">
+          <div class="field">
+            <label data-i18n="trimStartLabel">Başlangıç (Trim, örn. 01:15)</label>
+            <input type="text" id="trimStartInput" placeholder="00:00" />
+          </div>
+          <div class="field">
+            <label data-i18n="trimEndLabel">Bitiş (Trim, örn. 02:45)</label>
+            <input type="text" id="trimEndInput" placeholder="00:00" />
+          </div>
+        </div>
+        <div class="check-row mt-8">
+          <label class="chk"><input type="checkbox" id="includeSubChk" /> <span data-i18n="includeSub">Altyazıyı (.srt) da indir</span></label>
+          <label class="chk"><input type="checkbox" id="playlistChk" /> <span data-i18n="playlistOpt">Oynatma listesi (Playlist)</span></label>
         </div>
       </div>
+
       <div class="modal-footer">
         <button id="cancelAddBtn" data-i18n="cancel">İptal</button>
         <button class="primary" id="startAddBtn" data-i18n="start">İndirmeyi Başlat</button>
@@ -109,41 +268,191 @@
     </div>
   </div>
 
-  <!-- Ayarlar Modalı -->
+  <!-- IDM-Style Download Detail Modal (macOS DownloadDetailView parity) -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal modal-detail">
+      <div class="modal-header">
+        <h2 id="detailTitle">İndirme Detayı</h2>
+        <button class="ghost sm" id="closeDetailX">✕</button>
+      </div>
+      <div class="info-grid" id="detailGrid"></div>
+      <div class="detail-bar-wrap" id="detailBarWrap"></div>
+      <div class="detail-controls">
+        <button class="sm" id="toggleDetailsBtn">&lt;&lt; Detayları Gizle</button>
+        <label class="chk sm"><input type="checkbox" id="autoCloseDetailChk" /> <span data-i18n="autoCloseDetail">Tamamlanınca pencereyi kapat</span></label>
+        <div class="spacer"></div>
+        <div id="detailActionBtns" class="btn-group"></div>
+      </div>
+      <div class="detail-extra" id="detailExtra"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (macOS SettingsView 5-Tab parity) -->
   <div class="modal-backdrop" id="settingsModal">
-    <div class="modal">
-      <h2 data-i18n="settingsTitle">Ayarlar</h2>
-      <div class="field">
-        <label data-i18n="folderLabel">İndirme Klasörü</label>
-        <div class="row">
-          <input type="text" id="folderInput" readonly />
-          <button id="pickFolderBtn" style="flex:0" data-i18n="choose">Seç...</button>
+    <div class="modal modal-settings">
+      <div class="modal-header settings-top">
+        <h2 data-i18n="settingsTitle">OER Download Manager Ayarları</h2>
+        <button class="sm" id="settingsLangBtn">🌐 Dil: Türkçe (EN'ye geç)</button>
+      </div>
+      <div class="tabs-bar" id="settingsTabs">
+        <button class="tab-btn active" data-tab="general" data-i18n="tabGeneral">Genel</button>
+        <button class="tab-btn" data-tab="types" data-i18n="tabTypes">Dosya Türleri</button>
+        <button class="tab-btn" data-tab="browser" data-i18n="tabBrowser">Tarayıcı Eklentileri</button>
+        <button class="tab-btn" data-tab="video" data-i18n="tabVideo">Video & Instagram</button>
+        <button class="tab-btn" data-tab="feedback" data-i18n="tabFeedback">Geri Bildirim</button>
+      </div>
+
+      <div class="tab-body">
+        <!-- Tab 1: General -->
+        <div class="tab-panel active" id="tab-general">
+          <div class="settings-section">
+            <h3 data-i18n="secAppearance">Görünüm ve Renk Teması</h3>
+            <div class="field">
+              <label data-i18n="appearanceMode">Görünüm Modu</label>
+              <div class="segmented" id="appearanceSeg">
+                <button type="button" data-val="system" data-i18n="modeSystem">Sistem</button>
+                <button type="button" data-val="light" data-i18n="modeLight">Açık</button>
+                <button type="button" data-val="dark" data-i18n="modeDark">Koyu</button>
+              </div>
+            </div>
+            <div class="field">
+              <label data-i18n="accentColor">Vurgu Rengi</label>
+              <div class="accent-grid" id="accentGrid"></div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3 data-i18n="secDownloads">İndirmeler ve Klasörleme</h3>
+            <div class="field">
+              <label data-i18n="folderLabel">İndirme Klasörü</label>
+              <div class="row">
+                <input type="text" id="folderInput" readonly />
+                <button class="sm" id="openFolderBtn" style="flex:0" data-i18n="show">Göster</button>
+                <button class="sm" id="pickFolderBtn" style="flex:0" data-i18n="choose">Seç…</button>
+              </div>
+            </div>
+            <label class="chk"><input type="checkbox" id="organizeCatChk" /> <span data-i18n="organizeCat">İndirmeleri kategori klasörlerine ayır (Arşivler, Resimler, Videolar, Müzikler, Belgeler…)</span></label>
+            <div class="row mt-10">
+              <div class="field">
+                <label data-i18n="segmentsLabel">Parça Sayısı (1–16)</label>
+                <input type="number" id="segmentsInput" min="1" max="16" value="12" />
+              </div>
+              <div class="field">
+                <label data-i18n="speedLimitLabel">Hız Limiti (KB/s, 0 = Sınırsız)</label>
+                <input type="number" id="speedLimitInput" min="0" max="1000000" value="0" />
+              </div>
+            </div>
+            <div class="check-col mt-8">
+              <label class="chk"><input type="checkbox" id="watchClipChk" /> <span data-i18n="watchClipboard">Panodaki indirilebilir bağlantıları otomatik algıla</span></label>
+              <label class="chk"><input type="checkbox" id="showPopupChk" /> <span data-i18n="showPopup">İndirme tamamlanınca pencere göster</span></label>
+              <label class="chk"><input type="checkbox" id="notifyChk" /> <span data-i18n="notifyDone">Tamamlanınca sistem bildirimi gönder</span></label>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3 data-i18n="secUpdates">Otomatik Güncelleme (SHA-256 Doğrulamalı)</h3>
+            <div class="row">
+              <input type="text" id="repoInput" value="oerium/OER-Downlaod-Menager" />
+              <button class="sm" id="checkUpdatesSettingsBtn" style="flex:0" data-i18n="checkUpdates">Güncelleme Kontrol Et</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: File Types -->
+        <div class="tab-panel" id="tab-types">
+          <div class="settings-section">
+            <h3 data-i18n="secCapture">Tarayıcıda Yakalanacak Dosya Grupları</h3>
+            <div class="check-col">
+              <label class="chk"><input type="checkbox" class="cap-group" value="archives" /> <span>Arşivler (zip, rar, 7z, tar, gz, iso)</span></label>
+              <label class="chk"><input type="checkbox" class="cap-group" value="installers" /> <span>Kurulum & Uygulamalar (exe, msi, dmg, apk)</span></label>
+              <label class="chk"><input type="checkbox" class="cap-group" value="documents" /> <span>Belgeler (pdf, docx, xlsx, epub)</span></label>
+              <label class="chk"><input type="checkbox" class="cap-group" value="media" /> <span>Medya (mp4, mkv, webm, mp3, flac, wav)</span></label>
+            </div>
+            <div class="field mt-10">
+              <label data-i18n="customExtsLabel">Özel Uzantılar (virgülle ayırın, örn. bin, apk, psd)</label>
+              <input type="text" id="customExtsInput" placeholder="psd, ai, blend" />
+            </div>
+          </div>
+          <div class="settings-section">
+            <h3 data-i18n="secBrowserOnly">Yalnızca Tarayıcıda İndirilen Siteler</h3>
+            <div id="browserOnlyList" class="pill-note">—</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Browser Extensions -->
+        <div class="tab-panel" id="tab-browser">
+          <div class="settings-section">
+            <h3 data-i18n="secExt">Chrome, Edge, Brave, Opera & Firefox Eklentisi</h3>
+            <p class="muted-text" data-i18n="extHint">
+              "Eklenti Klasörünü Aç" butonuna tıklayın, ardından tarayıcınızda chrome://extensions (veya edge://extensions) sayfasında Geliştirici Modunu açıp "Paketlenmemiş öğe yükle" ile bu klasörü seçin.
+            </p>
+            <div class="row mt-10">
+              <button class="primary sm" id="openExtFolderBtn" style="flex:0" data-i18n="openExtFolder">Eklenti Klasörünü Aç</button>
+              <span class="pill-note" id="bridgeStatusSettings">127.0.0.1:48219</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Video & Instagram Engines -->
+        <div class="tab-panel" id="tab-video">
+          <div class="settings-section">
+            <h3 data-i18n="secEngines">Video, Ses & Sosyal Medya Motorları</h3>
+            <p class="muted-text" data-i18n="enginesHint">
+              YouTube, Instagram ve 10+ platform için motorlar ilk indirmede otomatik kurulur veya aşağıdan tek tıkla güncellenebilir.
+            </p>
+            <div class="tool-list" id="toolList"></div>
+          </div>
+          <div class="settings-section">
+            <h3 data-i18n="secVideoDefaults">Varsayılan Video Ayarları</h3>
+            <div class="row">
+              <div class="field">
+                <label data-i18n="defaultContainer">Kapsayıcı Format</label>
+                <select id="videoContainerSelect">
+                  <option value="mp4">MP4</option>
+                  <option value="mkv">MKV</option>
+                  <option value="webm">WebM</option>
+                  <option value="original">Original</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="defaultQuality">Varsayılan Çözünürlük</label>
+                <select id="videoMaxHeightSelect">
+                  <option value="0">En Yüksek (Best)</option>
+                  <option value="2160">4K (2160p)</option>
+                  <option value="1440">2K (1440p)</option>
+                  <option value="1080">Full HD (1080p)</option>
+                  <option value="720">HD (720p)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 5: Feedback & Crash Report -->
+        <div class="tab-panel" id="tab-feedback">
+          <div class="settings-section">
+            <h3 data-i18n="secFeedback">Geri Bildirim & Hata Raporu</h3>
+            <div class="field">
+              <label data-i18n="fbType">Konu Türü</label>
+              <select id="fbType">
+                <option value="Bug">Hata / Çökme Raporu</option>
+                <option value="Feature">Özellik Önerisi</option>
+                <option value="Feedback">Genel Geri Bildirim</option>
+              </select>
+            </div>
+            <div class="field">
+              <label data-i18n="fbSubject">Başlık</label>
+              <input type="text" id="fbSubject" placeholder="Kısa özet..." />
+            </div>
+            <div class="field">
+              <label data-i18n="fbMessage">Açıklama</label>
+              <textarea id="fbMessage" rows="4" placeholder="Karşılaştığınız durumu veya önerinizi yazın..."></textarea>
+            </div>
+            <button class="primary sm" id="sendFeedbackBtn" data-i18n="fbSend">Raporu Gönder (GitHub Issues)</button>
+          </div>
         </div>
       </div>
-      <div class="row">
-        <div class="field">
-          <label data-i18n="segmentsLabel">Parça Sayısı (Turbo)</label>
-          <input type="number" id="segmentsInput" min="1" max="32" value="12" />
-        </div>
-        <div class="field">
-          <label data-i18n="speedLimitLabel">Hız Limiti (KB/s, 0 = Sınırsız)</label>
-          <input type="number" id="speedLimitInput" min="0" max="1000000" value="0" />
-        </div>
-      </div>
-      <div class="field">
-        <label data-i18n="repoLabel">GitHub Güncelleme Deposu</label>
-        <input type="text" id="repoInput" value="oerium/OER-Downlaod-Menager" />
-      </div>
-      <div class="field">
-        <label data-i18n="toolsLabel">Video Motoru (yt-dlp.exe)</label>
-        <div class="row">
-          <div class="pill-note" id="ytdlpStatus" style="flex:1">Kontrol ediliyor...</div>
-          <button id="installYtDlpBtn" style="flex:0" data-i18n="installYtDlp">yt-dlp İndir / Güncelle</button>
-        </div>
-      </div>
-      <div class="pill-note" data-i18n="extHint">
-        Tarayıcı eklentisini Chrome, Edge, Opera veya Brave'de yüklemek için "Tarayıcı Eklentisi" butonuna tıklayın, açılan klasörü chrome://extensions sayfasında Geliştirici Modu açıkken "Paketlenmemiş öğe yükle" ile seçin.
-      </div>
+
       <div class="modal-footer">
         <button id="closeSettingsBtn" data-i18n="close">Kapat</button>
         <button class="primary" id="saveSettingsBtn" data-i18n="save">Kaydet</button>

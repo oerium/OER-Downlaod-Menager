@@ -11,10 +11,14 @@ contextBridge.exposeInMainWorld('oer', {
   clearCompleted: () => ipcRenderer.invoke('clear-completed'),
   updateSettings: (patch) => ipcRenderer.invoke('update-settings', patch),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  openFolder: (dir) => ipcRenderer.invoke('open-folder', dir),
   checkUpdates: () => ipcRenderer.invoke('check-updates'),
-  installYtDlp: () => ipcRenderer.invoke('install-ytdlp'),
+  installTool: (name) => ipcRenderer.invoke('install-tool', name),
+  quickConvert: (filePath, format) => ipcRenderer.invoke('quick-convert', { filePath, format }),
   openExtensionFolder: () => ipcRenderer.invoke('open-extension-folder'),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  copyText: (text) => ipcRenderer.invoke('copy-text', text),
+  submitFeedback: (payload) => ipcRenderer.invoke('submit-feedback', payload),
   onState: (cb) => {
     const listener = (_, payload) => cb(payload);
     ipcRenderer.on('state-update', listener);
@@ -24,5 +28,20 @@ contextBridge.exposeInMainWorld('oer', {
     const listener = () => cb();
     ipcRenderer.on('open-add-modal', listener);
     return () => ipcRenderer.removeListener('open-add-modal', listener);
+  },
+  onOpenDetailModal: (cb) => {
+    const listener = (_, id) => cb(id);
+    ipcRenderer.on('open-detail-modal', listener);
+    return () => ipcRenderer.removeListener('open-detail-modal', listener);
+  },
+  onClipboardUrl: (cb) => {
+    const listener = (_, url) => cb(url);
+    ipcRenderer.on('clipboard-url', listener);
+    return () => ipcRenderer.removeListener('clipboard-url', listener);
+  },
+  onDownloadCompleted: (cb) => {
+    const listener = (_, item) => cb(item);
+    ipcRenderer.on('download-completed', listener);
+    return () => ipcRenderer.removeListener('download-completed', listener);
   }
 });

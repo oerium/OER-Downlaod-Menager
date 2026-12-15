@@ -82,6 +82,7 @@ jobs:
         run: |
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${{ steps.ver.outputs.VERSION }}';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
           npm install
+          npm test
           npm run build:win
           ls -lh dist/
 
@@ -127,10 +128,15 @@ jobs:
           name: OER Download Manager ${{ steps.ver.outputs.VERSION }} (macOS & Windows)
           generate_release_notes: true
           body: |
+            ### Önemli Güncelleme — Windows Tam Yenileme & macOS Paritesi
+            - **Windows İndirme Motoru Baştan Yazıldı:** `yt-dlp`, `FFmpeg`, `Deno` (YouTube JS çözücü), `gallery-dl` (Instagram) ve `aria2c` (Torrent) otomatik kurulumu; YouTube çerez yedeklemesi, 4 katmanlı otomatik yeniden deneme (retry), gerçek Duraklat/Devam Et ve Cloudflare uyumlu tarayıcı başlıkları.
+            - **macOS ile Birebir Aynı Arayüz:** Sol kategori kenar çubuğu, sıralanabilir tablo, çok parçalı ilerleme çubuğu, IDM tarzı İndirme Detay penceresi, Sistem/Açık/Koyu tema + 8 OER vurgu rengi ve 5 sekmeli Ayarlar.
+            - **Güvenlik:** SHA-256 doğrulamalı otomatik güncelleyici ve 4 çözünürlüklü Windows `.ico` ikonu.
+
             ### Kurulum
             - **macOS:** `.dmg` dosyasını açıp uygulamayı `Applications` klasörüne sürükleyin. İlk açılışta uyarı çıkarsa uygulamaya **Sağ Tık → Aç** deyin.
             - **Windows:** `OER-Download-Manager-Setup-${{ steps.ver.outputs.VERSION }}.exe` (veya `Portable.exe`) dosyasını çalıştırın. İlk açılışta Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** deyin.
 
-            Her iki platform da yeni sürümleri bu sayfadan otomatik kontrol eder.
+            Mevcut kullanıcılar uygulama içinden otomatik güncelleme bildirimi alacaktır.
           files: |
             release-assets/*
