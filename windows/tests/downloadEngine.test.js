@@ -12,7 +12,9 @@ const {
   normalizeUrl,
   isValidDownloadUrl,
   detectCategory,
-  parseContentDisposition
+  parseContentDisposition,
+  normalizeTimestamp,
+  timestampToSeconds
 } = require('../engine/downloadEngine');
 
 function sha256(buf) {
@@ -46,11 +48,22 @@ async function run() {
   assert.strictEqual(parseContentDisposition('attachment; filename*=UTF-8\'\'rapor%202026.pdf'), 'rapor 2026.pdf');
   assert.strictEqual(parseContentDisposition('attachment; filename="VÄ°DEOLAR-20261215T091134Z-1-002.zip"'), 'VİDEOLAR-20261215T091134Z-1-002.zip');
   assert.strictEqual(parseContentDisposition('attachment; filename="Ã§Ä±ktÄ±.mp4"'), 'çıktı.mp4');
+  assert.strictEqual(parseContentDisposition('attachment; filename="=?UTF-8?B?xZ9pa2F5ZXRfQXLFn2l2LnppcA==?="'), 'şikayet_Arşiv.zip');
+  assert.strictEqual(normalizeTimestamp('90'), '00:01:30');
+  assert.strictEqual(normalizeTimestamp('1:30'), '00:01:30');
+  assert.strictEqual(normalizeTimestamp('1.30'), '00:01:30');
+  assert.strictEqual(normalizeTimestamp('01:02:03'), '01:02:03');
+  assert.strictEqual(timestampToSeconds('1.30'), 90);
+  assert.strictEqual(timestampToSeconds('01:02:03'), 3723);
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   assert.ok(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(css), 'styles.css must enforce [hidden] { display: none !important; }');
   const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'engine', 'downloadEngine.js'), 'utf8');
   assert.ok(!engineSrc.includes('[vcodec^=avc1]'), 'Format selector must not filter avc1 ahead of resolution (breaks 4K/2K)');
   assert.ok(engineSrc.includes("'-S', 'res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a'"), 'Sort order must put res,fps before vcodec:h264');
+  assert.ok(engineSrc.includes("'--no-simulate'"), 'Video download must pass --no-simulate when using --print');
+  assert.ok(engineSrc.includes("PYTHONUTF8: '1'"), 'ToolManager env must set PYTHONUTF8=1 for Windows Turkish filenames');
+  const tm = new ToolManager(os.tmpdir());
+  assert.strictEqual(tm.getEnv().PYTHONUTF8, '1');
   console.log('✓ Unit assertions passed');
 
   // 2. Live HTTP server for segmented, 200-fallback, and pause/resume tests

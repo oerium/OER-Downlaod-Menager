@@ -157,22 +157,23 @@ enum VideoDownloader {
             ? outputDir.appendingPathComponent("%(playlist_title,title)s/%(playlist_index)02d - %(title).120B [%(id)s].%(ext)s").path
             : outputDir.appendingPathComponent("%(title).150B [%(id)s].%(ext)s").path
 
+        let hasTrim = !(mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !(mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+
         var args = [
             "--newline", isPlaylist ? "--yes-playlist" : "--no-playlist", "--no-colors", "--progress", "--no-simulate", "--no-mtime", "--no-quiet",
-            "-N", "12",
-            "--buffer-size", "16K",
-            "--http-chunk-size", "10M",
+            "--encoding", "utf-8",
             "--retries", "10",
             "--fragment-retries", "10",
             "-o", outputTemplate,
             "--progress-template",
             "download:DMP|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
-            "--print", "after_move:filepath",
-            "--print", "before_dl:OERFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s",
+            "--print", "after_move:OER_FINAL_PATH:%(filepath)s",
+            "--print", "before_dl:OERFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s|%(height)s",
         ]
-
-        let hasTrim = !(mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            || !(mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if !hasTrim {
+            args += ["-N", "12", "--buffer-size", "16K", "--http-chunk-size", "10M"]
+        }
         let isMetaOnly = mediaOptions?.subtitlesOnly == true || mediaOptions?.thumbnailOnly == true
         if !hasTrim, !isMetaOnly, let aria2 = TorrentDownloader.locate() {
             var ariaArgs = "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1"
@@ -220,7 +221,10 @@ enum VideoDownloader {
         if !tStart.isEmpty || !tEnd.isEmpty {
             let startToken = tStart.isEmpty ? "00:00:00" : tStart
             let endToken = tEnd.isEmpty ? "inf" : tEnd
-            args += ["--download-sections", "*\(startToken)-\(endToken)", "--force-keyframes-at-cuts"]
+            args += ["--download-sections", "*\(startToken)-\(endToken)"]
+            if !(mediaOptions?.trimNoKeyframes ?? false) {
+                args += ["--force-keyframes-at-cuts"]
+            }
         }
 
         if speedLimitKBps > 0 {
@@ -260,8 +264,15 @@ enum VideoDownloader {
                 onProgress(Progress(downloaded: downloaded, total: total, speed: max(0, Double(parts[4]) ?? 0)))
                 return
             }
+            if line.hasPrefix("OER_FINAL_PATH:") {
+                let p = String(line.dropFirst("OER_FINAL_PATH:".count)).trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+                if !p.isEmpty, p != "NA" {
+                    lock.lock(); finalPath = p; lock.unlock()
+                }
+                return
+            }
             if line.hasPrefix("/") && FileManager.default.fileExists(atPath: line) {
-                lock.lock(); finalPath = line; lock.unlock()
+                lock.lock(); finalPath = line.precomposedStringWithCanonicalMapping; lock.unlock()
             }
             if isError && line.hasPrefix("ERROR") {
                 lock.lock(); lastError = line; lock.unlock()
@@ -318,12 +329,13 @@ enum VideoDownloader {
         return p
     }
 
-    /// Normalizes flexible user timestamps ("90", "1:30", "01:30", "00:01:30") into HH:MM:SS.
+    /// Normalizes flexible user timestamps ("90", "1:30", "1.30", "01:30", "00:01:30") into HH:MM:SS.
     static func normalizeTimestamp(_ raw: String) -> String {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return "" }
         if s.lowercased() == "inf" { return "inf" }
-        let parts = s.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        let normalized = s.replacingOccurrences(of: ".", with: ":")
+        let parts = normalized.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         if parts.count == 1, let total = parts.first, total >= 0 {
             let h = total / 3600
             let m = (total % 3600) / 60
@@ -335,6 +347,14 @@ enum VideoDownloader {
             return String(format: "%02d:%02d:%02d", max(0, parts[0]), max(0, parts[1]), max(0, parts[2]))
         }
         return s
+    }
+
+    static func timestampToSeconds(_ raw: String) -> Int? {
+        let norm = normalizeTimestamp(raw)
+        guard !norm.isEmpty, norm != "inf" else { return nil }
+        let parts = norm.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
     }
 
     /// One-click FFmpeg quick converter for already downloaded media files (mp3, wav, m4a, mp4_edit).

@@ -680,6 +680,15 @@ document.getElementById('newBtn').addEventListener('click', () => openAddModal()
 document.getElementById('emptyAddBtn').addEventListener('click', () => openAddModal());
 document.getElementById('cancelAddBtn').addEventListener('click', () => addModal.classList.remove('open'));
 
+function parseTrimSeconds(raw) {
+  const s = String(raw || '').trim().replace(/\./g, ':');
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return parseInt(s, 10);
+  const parts = s.split(':').map(Number);
+  if (parts.some(isNaN) || parts.length < 2 || parts.length > 3) return NaN;
+  return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
+}
+
 document.getElementById('startAddBtn').addEventListener('click', async () => {
   const raw = document.getElementById('urlInput').value.trim();
   if (!raw) return;
@@ -687,6 +696,17 @@ document.getElementById('startAddBtn').addEventListener('click', async () => {
   const quality = document.getElementById('qualitySelect').value;
   const trimStart = document.getElementById('trimStartInput').value.trim();
   const trimEnd = document.getElementById('trimEndInput').value.trim();
+  if (trimStart && trimEnd) {
+    const sSec = parseTrimSeconds(trimStart);
+    const eSec = parseTrimSeconds(trimEnd);
+    if (isNaN(sSec) || isNaN(eSec) || sSec >= eSec) {
+      const errEl = document.getElementById('urlError');
+      const tr = (currentState?.settings?.lang || 'tr') !== 'en';
+      errEl.textContent = tr ? 'Başlangıç süresi bitiş süresinden küçük olmalıdır.' : 'Start time must be earlier than end time.';
+      errEl.hidden = false;
+      return;
+    }
+  }
   const subtitleLangs = document.getElementById('subLangInput').value.trim() || 'tr,en';
   const includeSubtitles = document.getElementById('includeSubChk').checked;
   const downloadPlaylist = document.getElementById('playlistChk').checked;

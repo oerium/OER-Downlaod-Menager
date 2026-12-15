@@ -469,13 +469,64 @@ function notifyUser(title, body) {
   } catch {}
 }
 
+function resolveExistingItemPath(item) {
+  const dirs = [];
+  if (item && item.targetDir) dirs.push(path.resolve(String(item.targetDir)));
+  if (item && item.filePath) dirs.push(path.dirname(path.resolve(String(item.filePath))));
+  if (settings.downloadDir) {
+    const base = path.resolve(String(settings.downloadDir));
+    dirs.push(base);
+    try {
+      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+        if (entry.isDirectory()) dirs.push(path.join(base, entry.name));
+      }
+    } catch {}
+  }
+
+  const wantedBase = item && item.filePath ? path.basename(String(item.filePath)) : (item?.name || '');
+  const idMatch = wantedBase.match(/\[([A-Za-z0-9_-]{6,})\]/);
+  const wantedStem = wantedBase.replace(/\.[^.]+$/, '');
+
+  for (const dir of Array.from(new Set(dirs))) {
+    if (!dir || !fs.existsSync(dir)) continue;
+    try {
+      if (wantedBase) {
+        const direct = path.join(dir, wantedBase);
+        if (fs.existsSync(direct) && fs.statSync(direct).isFile()) return direct;
+      }
+      const entries = fs.readdirSync(dir);
+      if (idMatch) {
+        const hit = entries.find((n) => n.includes(`[${idMatch[1]}]`) && !n.startsWith('.') && !/\.(part|ytdl)$/i.test(n));
+        if (hit) return path.join(dir, hit);
+      }
+      if (wantedStem.length >= 6) {
+        const hit = entries.find((n) => n.startsWith(wantedStem) && !n.startsWith('.') && !/\.(part|ytdl)$/i.test(n));
+        if (hit) return path.join(dir, hit);
+      }
+    } catch {}
+  }
+  return '';
+}
+
 async function revealOrOpenPath(item, mode = 'reveal') {
   const candidates = [];
   if (item && item.filePath) candidates.push(path.resolve(String(item.filePath)));
   if (item && item.targetDir) candidates.push(path.resolve(String(item.targetDir)));
   if (settings.downloadDir) candidates.push(path.resolve(String(settings.downloadDir)));
 
-  const primary = candidates[0] || '';
+  let primary = candidates[0] || '';
+  if (!primary || !fs.existsSync(primary)) {
+    const recovered = resolveExistingItemPath(item);
+    if (recovered) {
+      primary = recovered;
+      if (item) {
+        item.filePath = recovered;
+        item.targetDir = path.dirname(recovered);
+        item.name = path.basename(recovered);
+      }
+    }
+  }
+
   if (primary && fs.existsSync(primary)) {
     try {
       const st = fs.statSync(primary);

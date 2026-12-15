@@ -18,6 +18,7 @@ struct MediaDownloadOptions: Codable, Equatable {
     var maxHeight: Int? = nil               // 2160 | 1440 | 1080 | 720 | 0
     var trimStart: String? = nil            // e.g. "00:00:30"
     var trimEnd: String? = nil              // e.g. "00:01:45"
+    var trimNoKeyframes: Bool = false       // fallback if --force-keyframes-at-cuts fails
     var thumbnailOnly: Bool = false         // MaxRes HD thumbnail
 }
 

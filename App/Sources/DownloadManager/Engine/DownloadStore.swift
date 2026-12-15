@@ -42,6 +42,8 @@ final class DownloadStore: ObservableObject {
     private var galleryDLPrompting = false
     /// Video downloads that are retried without cookies after YouTube rejected the signed-in client.
     private var cookielessVideos: Set<UUID> = []
+    /// Video trim downloads that failed with --force-keyframes-at-cuts and are retried without it.
+    private var noKeyframeTrimVideos: Set<UUID> = []
     /// Failed downloads waiting for the "download in the browser instead?" prompt.
     private var handOffQueue: [UUID] = []
     private var handOffPrompting = false
@@ -783,18 +785,37 @@ final class DownloadStore: ObservableObject {
             }
             return
         }
+        let hasTrim = !(item.mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !(item.mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if hasTrim, VideoDownloader.locateFfmpeg() == nil {
+            update(id) {
+                $0.state = .failed
+                $0.errorMessage = settings.L(
+                    "Video kesme (Trim) için FFmpeg gerekli. Ayarlar ▸ Video & Sosyal bölümünden FFmpeg kurun.",
+                    "FFmpeg is required for video trimming. Install FFmpeg from Settings ▸ Video & Social."
+                )
+            }
+            pumpQueue()
+            return
+        }
         let useCookies = !cookielessVideos.contains(id)
+        var effectiveOpts = item.mediaOptions
+        if noKeyframeTrimVideos.contains(id) {
+            var copy = effectiveOpts ?? MediaDownloadOptions()
+            copy.trimNoKeyframes = true
+            effectiveOpts = copy
+        }
         update(id) {
             $0.state = .downloading; $0.errorMessage = nil; $0.receivedBytes = 0; $0.speed = 0; $0.totalBytes = -1
             $0.stage = self.settings.L("Video bilgileri alınıyor…", "Fetching video information…")
-            if useCookies { $0.log = "" }   // keep the failed attempt's output visible above the retry
+            if useCookies && !noKeyframeTrimVideos.contains(id) { $0.log = "" }
         }
         let outDir = destinationDirectory(for: item)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         let proc = VideoDownloader.run(
             executable: exe, url: item.url, outputDir: outDir, formatArgs: settings.ytdlpFormatArguments,
             headers: item.headers, cookieFile: item.cookieFile, useCookies: useCookies,
-            mediaOptions: item.mediaOptions, speedLimitKBps: settings.speedLimitKBps,
+            mediaOptions: effectiveOpts, speedLimitKBps: settings.speedLimitKBps,
             onProgress: { [weak self] p in
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -816,20 +837,27 @@ final class DownloadStore: ObservableObject {
                     self?.update(id) {
                         $0.log = String(($0.log + line + "\n").suffix(6000))
                         if let st = VideoDownloader.stage(for: line) { $0.stage = st }
-                        if line.hasPrefix("OERFMT|"), let n = Double(line.split(separator: "|", omittingEmptySubsequences: false).dropFirst(5).first ?? ""), n > 0 {
-                            var ph = self?.videoPhase[id] ?? (0, 0, -1)
-                            ph.approxTotal = Int64(n)
-                            self?.videoPhase[id] = ph
-                            if $0.totalBytes < Int64(n) { $0.totalBytes = Int64(n) }
+                        if line.hasPrefix("OERFMT|") {
+                            let parts = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                            if parts.count > 5, let n = Double(parts[5]), n > 0 {
+                                var ph = self?.videoPhase[id] ?? (0, 0, -1)
+                                ph.approxTotal = Int64(n)
+                                self?.videoPhase[id] = ph
+                                if $0.totalBytes < Int64(n) { $0.totalBytes = Int64(n) }
+                            }
+                            let actualH = parts.count > 8 ? (Int(parts[8]) ?? 0) : 0
+                            let requestedH = $0.mediaOptions?.maxHeight ?? self?.settings.videoMaxHeight ?? 0
+                            if requestedH >= 1080 && actualH > 0 && actualH < 720 {
+                                $0.log += "⚠ İstenen kalite (\(requestedH)p) yerine \(actualH)p akış seçildi (FFmpeg/Deno veya oturum kısıtı olabilir).\n"
+                            }
                         }
                         if let r = line.range(of: "Destination: ") {
-                            // Show the final title; strip yt-dlp's intermediate ".f137" format suffix.
-                            var name = URL(fileURLWithPath: String(line[r.upperBound...])).lastPathComponent
+                            var name = URL(fileURLWithPath: String(line[r.upperBound...])).lastPathComponent.precomposedStringWithCanonicalMapping
                             if let m = name.range(of: "\\.f[0-9]+[-a-z0-9]*(?=\\.[a-z0-9]+$)", options: .regularExpression) { name.removeSubrange(m) }
                             $0.fileName = name
                         }
                         if line.hasPrefix("[Merger] Merging formats into \""), let q1 = line.firstIndex(of: "\""), let q2 = line.lastIndex(of: "\""), q1 < q2 {
-                            $0.fileName = URL(fileURLWithPath: String(line[line.index(after: q1)..<q2])).lastPathComponent
+                            $0.fileName = URL(fileURLWithPath: String(line[line.index(after: q1)..<q2])).lastPathComponent.precomposedStringWithCanonicalMapping
                         }
                     }
                 }
@@ -884,6 +912,15 @@ final class DownloadStore: ObservableObject {
                VideoDownloader.hasCookies(itemCookies: item.cookieFile, targetHost: item.url.host) {
                 cookielessVideos.insert(id)
                 item.log += String(localized: "→ YouTube rejected the signed-in request; retrying without cookies…") + "\n"
+                items[i] = item
+                startVideo(item)
+                return
+            }
+            let hasTrim = !(item.mediaOptions?.trimStart?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                || !(item.mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            if hasTrim && !noKeyframeTrimVideos.contains(id) {
+                noKeyframeTrimVideos.insert(id)
+                item.log += "→ Video kesme (Trim) --force-keyframes-at-cuts olmadan yeniden deneniyor…\n"
                 items[i] = item
                 startVideo(item)
                 return
@@ -1005,17 +1042,53 @@ final class DownloadStore: ObservableObject {
         items.filter { [.completed, .cancelled].contains($0.state) }.forEach { remove($0.id) }
     }
 
+    private func resolvedExistingFileURL(for item: DownloadItem) -> URL? {
+        let fm = FileManager.default
+        if let fp = item.finalPath {
+            let nfc = fp.precomposedStringWithCanonicalMapping
+            if fm.fileExists(atPath: fp) { return URL(fileURLWithPath: fp) }
+            if fm.fileExists(atPath: nfc) { return URL(fileURLWithPath: nfc) }
+        }
+        let dir = destinationDirectory(for: item)
+        let direct = dir.appendingPathComponent(item.fileName)
+        if fm.fileExists(atPath: direct.path) { return direct }
+        if let contents = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
+            let base = (item.fileName as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping.lowercased()
+            if !base.isEmpty, let match = contents.first(where: { $0.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping.lowercased().contains(base) }) {
+                return match
+            }
+        }
+        return nil
+    }
+
     func revealInFinder(_ item: DownloadItem) {
-        if let fp = item.finalPath, FileManager.default.fileExists(atPath: fp) {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: fp)])
+        if let url = resolvedExistingFileURL(for: item) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting([destinationDirectory(for: item)])
+            let dir = destinationDirectory(for: item)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(dir)
         }
     }
 
     func open(_ item: DownloadItem) {
-        guard let fp = item.finalPath else { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: fp))
+        if let url = resolvedExistingFileURL(for: item) {
+            if !NSWorkspace.shared.open(url) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            return
+        }
+        let dir = destinationDirectory(for: item)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = settings.L("Dosya bulunamadı", "File not found")
+        alert.informativeText = settings.L(
+            "“\(item.fileName)” dosyası diskte bulunamadı (taşınmış veya silinmiş olabilir). İndirme klasörü açıldı.",
+            "“\(item.fileName)” could not be found on disk (it may have been moved or deleted). The download folder has been opened."
+        )
+        alert.runModal()
     }
 
     func shutdown() {

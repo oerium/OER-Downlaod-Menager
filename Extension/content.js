@@ -719,6 +719,14 @@
           showToast('! Başlangıç veya bitiş süresi girin');
           return;
         }
+        if (ts && te) {
+          const sSec = parseSec(ts.replace(/\./g, ':'));
+          const eSec = parseSec(te.replace(/\./g, ':'));
+          if (sSec == null || eSec == null || sSec >= eSec) {
+            showToast('! Başlangıç bitişten küçük olmalı');
+            return;
+          }
+        }
         const sel = trimPop.querySelector('#oer-cut-fmt').value;
         const options = { trimStart: ts || undefined, trimEnd: te || undefined };
         if (sel.startsWith('a:')) {

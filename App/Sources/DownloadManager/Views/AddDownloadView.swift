@@ -50,6 +50,15 @@ struct AddDownloadView: View {
         }
     }
 
+    private var invalidTrimRange: Bool {
+        let s = trimStart.trimmingCharacters(in: .whitespaces)
+        let e = trimEnd.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty, !e.isEmpty else { return false }
+        guard let startSec = VideoDownloader.timestampToSeconds(s),
+              let endSec = VideoDownloader.timestampToSeconds(e) else { return true }
+        return startSec >= endSec
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -161,6 +170,10 @@ struct AddDownloadView: View {
                                     .frame(width: 82)
                                 Text(settings.L("DD:SN veya boş = tamamı", "MM:SS or empty = full")).font(.caption).foregroundStyle(.secondary)
                             }
+                            if invalidTrimRange {
+                                Text(settings.L("Başlangıç süresi bitiş süresinden küçük olmalıdır.", "Start time must be earlier than end time."))
+                                    .font(.caption).foregroundStyle(.red)
+                            }
                         }
 
                         if isPlaylistURL {
@@ -219,7 +232,7 @@ struct AddDownloadView: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(invalidLinks || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(invalidLinks || invalidTrimRange || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(20)

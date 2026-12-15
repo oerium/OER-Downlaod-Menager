@@ -578,7 +578,7 @@ final class SegmentedDownloader: NSObject, URLSessionDataDelegate {
         }
     }
 
-    // MARK: - Content-Disposition
+    // MARK: - Content-Disposition & Türkçe Karakter Çözümleme
 
     static func fileName(fromContentDisposition header: String?) -> String? {
         guard let header, !header.isEmpty else { return nil }
@@ -586,26 +586,66 @@ final class SegmentedDownloader: NSObject, URLSessionDataDelegate {
         if let r = header.range(of: "filename\\*\\s*=\\s*[^']*'[^']*'[^;]+", options: [.regularExpression, .caseInsensitive]) {
             let m = String(header[r])
             if let q = m.range(of: "''") {
-                let enc = String(m[q.upperBound...]).trimmingCharacters(in: .whitespaces)
+                let enc = String(m[q.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
                 if let d = enc.removingPercentEncoding, !d.isEmpty {
-                    return d.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                    return fixMojibakeUTF8(d).precomposedStringWithCanonicalMapping
                 }
             }
         }
+        var rawValue: String?
         if let r = header.range(of: "filename\\s*=\\s*\"[^\"]*\"", options: [.regularExpression, .caseInsensitive]) {
             let m = String(header[r])
             if let q1 = m.firstIndex(of: "\""), let q2 = m.lastIndex(of: "\""), q1 < q2 {
-                let v = String(m[m.index(after: q1)..<q2])
-                return v.isEmpty ? nil : v
+                rawValue = String(m[m.index(after: q1)..<q2])
             }
-        }
-        if let r = header.range(of: "filename\\s*=\\s*[^;]+", options: [.regularExpression, .caseInsensitive]) {
+        } else if let r = header.range(of: "filename\\s*=\\s*[^;]+", options: [.regularExpression, .caseInsensitive]) {
             let m = String(header[r])
             if let eq = m.firstIndex(of: "=") {
-                let v = String(m[m.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                return v.isEmpty ? nil : v
+                rawValue = String(m[m.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        return nil
+        guard var val = rawValue, !val.isEmpty else { return nil }
+        if val.contains("=?") { val = decodeRFC2047(val) }
+        if val.contains("%"), let pct = val.removingPercentEncoding { val = pct }
+        return fixMojibakeUTF8(val).precomposedStringWithCanonicalMapping
+    }
+
+    /// Sunucuların UTF-8 baytlarını ISO-8859-1 / Latin-1 içinde göndermesinden kaynaklanan
+    /// mojibake bozulmalarını (örn. VÄ°DEOLAR -> VİDEOLAR, Ã§Ä±ktÄ± -> çıktı) onarır.
+    static func fixMojibakeUTF8(_ s: String) -> String {
+        guard !s.isEmpty else { return s }
+        if let latinData = s.data(using: .isoLatin1),
+           let utf8 = String(data: latinData, encoding: .utf8),
+           utf8 != s,
+           !utf8.contains("\u{FFFD}") {
+            return utf8
+        }
+        return s
+    }
+
+    /// RFC 2047 (=?UTF-8?B?...?= veya =?UTF-8?Q?...?=) başlık kodlamasını çözer.
+    private static func decodeRFC2047(_ s: String) -> String {
+        let pattern = "=\\?([^?]+)\\?([BbQq])\\?([^?]+)\\?="
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return s }
+        let ns = s as NSString
+        let matches = regex.matches(in: s, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return s }
+        var result = s
+        for m in matches.reversed() {
+            let enc = ns.substring(with: m.range(at: 2)).uppercased()
+            let payload = ns.substring(with: m.range(at: 3))
+            var decoded: String?
+            if enc == "B", let d = Data(base64Encoded: payload) {
+                decoded = String(data: d, encoding: .utf8)
+            } else if enc == "Q" {
+                let q = payload.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "=", with: "%")
+                decoded = q.removingPercentEncoding
+            }
+            if let decoded {
+                result = (result as NSString).replacingCharacters(in: m.range, with: decoded)
+            }
+        }
+        return result
     }
 }

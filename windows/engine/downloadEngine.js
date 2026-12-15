@@ -148,20 +148,68 @@ function fixMojibakeUtf8(str) {
   return s;
 }
 
+function decodeRfc2047(str) {
+  return String(str || '').replace(/=\?([^?]+)\?([BbQq])\?([^?]+)\?=/g, (_, charset, enc, text) => {
+    try {
+      let buf;
+      if (enc.toUpperCase() === 'B') {
+        buf = Buffer.from(text, 'base64');
+      } else {
+        const q = text.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+        buf = Buffer.from(q, 'latin1');
+      }
+      const cs = charset.toLowerCase();
+      if (cs.includes('utf-8') || cs.includes('utf8')) return buf.toString('utf8');
+      return buf.toString('latin1');
+    } catch {
+      return text;
+    }
+  });
+}
+
 function parseContentDisposition(cd) {
   if (!cd) return '';
   const star = cd.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
   if (star) {
-    try { return decodeURIComponent(star[1].replace(/^"|"$/g, '').trim()); } catch {}
+    try { return fixMojibakeUtf8(decodeURIComponent(star[1].replace(/^"|"$/g, '').trim())); } catch {}
   }
   const plain = cd.match(/filename\s*=\s*"([^"]+)"/i) || cd.match(/filename\s*=\s*([^;\r\n]+)/i);
   if (plain) {
-    const raw = plain[1].trim();
-    let name = raw;
-    try { name = decodeURIComponent(raw); } catch {}
+    let name = decodeRfc2047(plain[1].trim());
+    try { name = decodeURIComponent(name); } catch {}
     return fixMojibakeUtf8(name);
   }
   return '';
+}
+
+function normalizeTimestamp(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^inf$/i.test(s)) return 'inf';
+  const cleaned = s.replace(/\./g, ':');
+  if (/^\d+$/.test(cleaned)) {
+    const total = parseInt(cleaned, 10);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  }
+  const parts = cleaned.split(':').map((p) => p.trim());
+  if (parts.length === 2 && parts.every((p) => /^\d+$/.test(p))) {
+    return `00:${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+  }
+  if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
+    return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2].padStart(2, '0')}`;
+  }
+  return s;
+}
+
+function timestampToSeconds(raw) {
+  const norm = normalizeTimestamp(raw);
+  if (!norm || norm === 'inf') return null;
+  const parts = norm.split(':').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return null;
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
 function uniqueFilePath(dir, fileName) {
@@ -322,7 +370,8 @@ class ToolManager {
     return {
       ...process.env,
       PATH: dirs.join(sep) + sep + (process.env.PATH || ''),
-      PYTHONIOENCODING: 'utf-8'
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONUTF8: '1'
     };
   }
 
@@ -508,17 +557,25 @@ class DownloadEngine {
 
   loadHistory(saved) {
     if (!Array.isArray(saved)) return;
-    this.downloads = saved.map((d) => ({
-      ...d,
-      name: fixMojibakeUtf8(d.name),
-      category: d.category || detectCategory(d.name, d.kind),
-      segments: Array.isArray(d.segments) ? d.segments : [],
-      state: (d.state === 'downloading' || d.state === 'probing') ? 'paused' : d.state,
-      speed: 0,
-      eta: null,
-      stage: '',
-      log: d.log || ''
-    }));
+    this.downloads = saved.map((d) => {
+      const fixedName = fixMojibakeUtf8(d.name);
+      let fixedPath = d.filePath ? fixMojibakeUtf8(d.filePath) : '';
+      if (fixedPath && !fs.existsSync(fixedPath) && d.targetDir && fs.existsSync(path.join(d.targetDir, fixedName))) {
+        fixedPath = path.join(d.targetDir, fixedName);
+      }
+      return {
+        ...d,
+        name: fixedName,
+        filePath: fixedPath,
+        category: d.category || detectCategory(fixedName, d.kind),
+        segments: Array.isArray(d.segments) ? d.segments : [],
+        state: (d.state === 'downloading' || d.state === 'probing') ? 'paused' : d.state,
+        speed: 0,
+        eta: null,
+        stage: '',
+        log: d.log || ''
+      };
+    });
   }
 
   serializeHistory() {
@@ -1126,9 +1183,28 @@ class DownloadEngine {
       return;
     }
 
+    const tStart = normalizeTimestamp(opts.trimStart);
+    const tEnd = normalizeTimestamp(opts.trimEnd);
+    const hasTrim = !!(tStart || tEnd);
+    if (tStart && tEnd) {
+      const sSec = timestampToSeconds(tStart);
+      const eSec = timestampToSeconds(tEnd);
+      if (sSec === null || eSec === null || sSec >= eSec) {
+        item.state = 'failed';
+        item.error = tr ? 'Başlangıç süresi bitiş süresinden küçük olmalıdır.' : 'Start time must be earlier than end time.';
+        item.stage = '';
+        this.onUpdate(true);
+        this._pumpQueue();
+        return;
+      }
+    }
+
     const effectiveCookies = (Array.isArray(item.cookies) && item.cookies.length) ? item.cookies : this.getSavedCookies();
     const cookieFile = writeCookiesTxt(effectiveCookies);
-    const runAttempt = (useCookies) => new Promise((resolve) => {
+    const requestedHeight = parseInt(opts.quality || opts.maxHeight || s.videoMaxHeight || '0', 10) || 0;
+
+    const runAttempt = (useCookies, noKeyframeCuts = false) => new Promise((resolve) => {
+      const startedAt = Date.now();
       item.state = 'downloading';
       item.stage = tr ? 'Video bilgisi alınıyor…' : 'Fetching video info…';
       item.error = '';
@@ -1145,13 +1221,18 @@ class DownloadEngine {
       const args = [
         '--newline',
         '--progress',
+        '--no-simulate',
+        '--no-mtime',
         '--encoding', 'utf-8',
+        '--print', 'before_dl:OER_FMT:%(height)s',
         '--print', 'after_move:OER_FINAL_PATH:%(filepath)s',
-        '-N', String(Math.max(4, Math.min(16, Number(s.segmentCount) || 8))),
         '--retries', '10',
         '--fragment-retries', '10',
         '-o', path.join(outDir, '%(title).140B [%(id)s].%(ext)s')
       ];
+      if (!hasTrim) {
+        args.push('-N', String(Math.max(4, Math.min(16, Number(s.segmentCount) || 8))));
+      }
 
       if (ffmpeg) args.push('--ffmpeg-location', path.dirname(ffmpeg));
       if (deno) args.push('--js-runtimes', `deno:${deno}`);
@@ -1191,10 +1272,9 @@ class DownloadEngine {
         }
       }
 
-      const tStart = String(opts.trimStart || '').trim();
-      const tEnd = String(opts.trimEnd || '').trim();
-      if (tStart || tEnd) {
-        args.push('--download-sections', `*${tStart || '00:00:00'}-${tEnd || 'inf'}`, '--force-keyframes-at-cuts');
+      if (hasTrim) {
+        args.push('--download-sections', `*${tStart || '00:00:00'}-${tEnd || 'inf'}`);
+        if (!noKeyframeCuts) args.push('--force-keyframes-at-cuts');
       }
       args.push(item.url);
 
@@ -1205,6 +1285,15 @@ class DownloadEngine {
       const parseLine = (line) => {
         if (!line.trim()) return;
         item.log = (item.log + line + '\n').slice(-6000);
+
+        const fmtMatch = line.match(/^OER_FMT:(\d+)$/);
+        if (fmtMatch) {
+          const actualH = parseInt(fmtMatch[1], 10) || 0;
+          if (requestedHeight >= 1080 && actualH > 0 && actualH < 720) {
+            item.log += `[warn] ${tr ? `İstenen kalite ${requestedHeight}p ancak sunucu ${actualH}p verdi` : `Requested ${requestedHeight}p but source only provided ${actualH}p`}\n`;
+          }
+          return;
+        }
 
         const finalPrintMatch = line.match(/^OER_FINAL_PATH:(.+)$/);
         if (finalPrintMatch) {
@@ -1224,9 +1313,12 @@ class DownloadEngine {
           || line.match(/Writing video thumbnail.+to:\s+(.+)$/i);
         if (destMatch) {
           const dest = path.resolve(destMatch[1].trim().replace(/^"|"$/g, ''));
-          item.filePath = dest;
-          item.name = path.basename(dest);
-          item.category = detectCategory(item.name, 'file');
+          const isIntermediateStream = /\.f\d+\.[^.]+$/i.test(dest);
+          if (!isIntermediateStream) {
+            item.filePath = dest;
+            item.name = path.basename(dest);
+            item.category = detectCategory(item.name, 'file');
+          }
           if (/\.f\d+.*\.(m4a|webm|opus|mp3)$/i.test(dest)) {
             item.stage = tr ? 'Ses indiriliyor…' : 'Downloading audio…';
           } else if (/Merging formats/i.test(line)) {
@@ -1270,22 +1362,28 @@ class DownloadEngine {
         text.split(/\r?\n/).forEach(parseLine);
       });
       proc.on('error', (err) => {
-        resolve({ code: -1, stderr: err.message, outDir });
+        resolve({ code: -1, stderr: err.message, outDir, startedAt });
       });
       proc.on('close', (code) => {
         this.activeControllers.delete(item.id);
-        resolve({ code, stderr: stderrBuf, outDir });
+        resolve({ code, stderr: stderrBuf, outDir, startedAt });
       });
     });
 
-    let res = await runAttempt(!!cookieFile);
+    let res = await runAttempt(!!cookieFile, false);
 
     // YouTube signed-in cookie fallback (same as macOS VideoDownloader.swift)
     if (res.code !== 0 && cookieFile && isYouTubeUrl(item.url) &&
       /page needs to be reloaded|sign in to confirm/i.test(res.stderr) &&
       item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying YouTube without cookies…\n';
-      res = await runAttempt(false);
+      res = await runAttempt(false, false);
+    }
+
+    // Trim fallback without --force-keyframes-at-cuts
+    if (res.code !== 0 && hasTrim && item.state !== 'paused' && item.state !== 'cancelled') {
+      item.log += '\n[info] Retrying trim without --force-keyframes-at-cuts…\n';
+      res = await runAttempt(!!cookieFile, true);
     }
 
     if (cookieFile) { try { fs.unlinkSync(cookieFile); } catch {} }
@@ -1296,6 +1394,19 @@ class DownloadEngine {
     if (res.code === 0) {
       item.state = 'completed';
       item.targetDir = res.outDir || item.targetDir;
+      if (!item.filePath || !fs.existsSync(item.filePath) || fs.statSync(item.filePath).isDirectory()) {
+        try {
+          const candidates = fs.readdirSync(item.targetDir)
+            .filter((n) => !n.startsWith('.') && !/\.(part|ytdl|tmp)$/i.test(n))
+            .map((n) => { const p = path.join(item.targetDir, n); return { p, st: fs.statSync(p) }; })
+            .filter((x) => x.st.isFile() && x.st.mtimeMs >= res.startedAt - 2000)
+            .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
+          if (candidates.length) {
+            item.filePath = candidates[0].p;
+            item.name = path.basename(candidates[0].p);
+          }
+        } catch {}
+      }
       if (!item.filePath) item.filePath = res.outDir;
       if (item.filePath && fs.existsSync(item.filePath) && fs.statSync(item.filePath).isFile()) {
         const sz = fs.statSync(item.filePath).size;
@@ -1511,6 +1622,9 @@ module.exports = {
   isMagnetUrl,
   detectCategory,
   sanitizeFileName,
+  fixMojibakeUtf8,
   parseContentDisposition,
+  normalizeTimestamp,
+  timestampToSeconds,
   httpRequest
 };
