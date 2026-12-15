@@ -44,6 +44,10 @@ async function run() {
   assert.strictEqual(detectCategory('setup.exe', 'file'), 'apps');
   assert.strictEqual(detectCategory('song.mp3', 'file'), 'music');
   assert.strictEqual(parseContentDisposition('attachment; filename*=UTF-8\'\'rapor%202026.pdf'), 'rapor 2026.pdf');
+  assert.strictEqual(parseContentDisposition('attachment; filename="VÄ°DEOLAR-20261215T091134Z-1-002.zip"'), 'VİDEOLAR-20261215T091134Z-1-002.zip');
+  assert.strictEqual(parseContentDisposition('attachment; filename="Ã§Ä±ktÄ±.mp4"'), 'çıktı.mp4');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  assert.ok(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(css), 'styles.css must enforce [hidden] { display: none !important; }');
   console.log('✓ Unit assertions passed');
 
   // 2. Live HTTP server for segmented, 200-fallback, and pause/resume tests

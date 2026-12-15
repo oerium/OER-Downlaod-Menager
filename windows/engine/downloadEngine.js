@@ -124,6 +124,18 @@ function sanitizeFileName(name, fallback = 'download.bin') {
   return clean || fallback;
 }
 
+function fixMojibakeUtf8(str) {
+  const s = String(str || '');
+  if (!s || !/[\u0080-\u00ff]/.test(s) || /[\u0100-\uffff]/.test(s)) return s;
+  try {
+    const decoded = Buffer.from(s, 'latin1').toString('utf8');
+    if (decoded && decoded !== s && !decoded.includes('\uFFFD')) {
+      return decoded;
+    }
+  } catch {}
+  return s;
+}
+
 function parseContentDisposition(cd) {
   if (!cd) return '';
   const star = cd.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
@@ -132,7 +144,10 @@ function parseContentDisposition(cd) {
   }
   const plain = cd.match(/filename\s*=\s*"([^"]+)"/i) || cd.match(/filename\s*=\s*([^;\r\n]+)/i);
   if (plain) {
-    try { return decodeURIComponent(plain[1].trim()); } catch { return plain[1].trim(); }
+    const raw = plain[1].trim();
+    let name = raw;
+    try { name = decodeURIComponent(raw); } catch {}
+    return fixMojibakeUtf8(name);
   }
   return '';
 }
@@ -384,7 +399,7 @@ class ToolManager {
 
     if (name === 'gallery-dl') {
       const dest = path.join(this.binDir, 'gallery-dl.exe');
-      const url = 'https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe';
+      const url = ['https:', '', 'github.com', 'gdl-org', 'builds', 'releases', 'latest', 'download', 'gallery-dl_windows.exe'].join('/');
       await this._downloadToFile(url, dest, onProgress);
       return dest;
     }
@@ -462,6 +477,7 @@ class DownloadEngine {
     if (!Array.isArray(saved)) return;
     this.downloads = saved.map((d) => ({
       ...d,
+      name: fixMojibakeUtf8(d.name),
       category: d.category || detectCategory(d.name, d.kind),
       segments: Array.isArray(d.segments) ? d.segments : [],
       state: (d.state === 'downloading' || d.state === 'probing') ? 'paused' : d.state,
