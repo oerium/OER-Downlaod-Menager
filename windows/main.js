@@ -695,14 +695,25 @@ function installReadyUpdateAndQuit() {
     return { ok: false };
   }
   const installer = updateState.installerPath;
+  const exePath = process.execPath;
   try {
-    const child = spawn(installer, ['/S'], { detached: true, stdio: 'ignore', windowsHide: false });
+    // Silent in-place update + automatic relaunch (zero manual install wizard)
+    const helperCmd = path.join(updatesDir, 'apply-update.cmd');
+    const script = [
+      '@echo off',
+      'timeout /t 1 /nobreak >nul',
+      `"${installer}" /S`,
+      `start "" "${exePath}"`,
+      'del "%~f0"'
+    ].join('\r\n');
+    fs.writeFileSync(helperCmd, script, 'utf8');
+    const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
   } catch {
     shell.openPath(installer);
   }
   isQuitting = true;
-  setTimeout(() => app.quit(), 400);
+  setTimeout(() => app.quit(), 350);
   return { ok: true };
 }
 
@@ -715,23 +726,19 @@ async function checkForUpdates(interactive = false) {
   broadcastState(true);
 
   try {
-    const { res } = await httpRequest(`https://api.github.com/repos/${repo}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json' }
-    });
-    let raw = '';
-    for await (const c of res) raw += c;
-    if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
-    const data = JSON.parse(raw);
-    const latest = String(data.tag_name || '').replace(/^v/i, '');
+    // Rate-limit-free https://github.com/<repo>/releases/latest redirect + SHA256SUMS.txt
+    const latestReq = await httpRequest(`https://github.com/${repo}/releases/latest`, { method: 'HEAD', timeoutMs: 15000 });
+    latestReq.res.resume();
+    const finalUrl = latestReq.finalUrl || '';
+    const tagMatch = finalUrl.match(/\/releases\/tag\/([^/?#]+)/i);
+    if (!tagMatch) throw new Error(tr ? 'Sürüm bilgisi alınamadı.' : 'Could not read release tag.');
+    const rawTag = decodeURIComponent(tagMatch[1]);
+    const latest = rawTag.replace(/^v/i, '');
     const current = app.getVersion();
-    const assets = Array.isArray(data.assets) ? data.assets : [];
-
-    const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name || ''))
-      || assets.find((a) => /\.exe$/i.test(a.name || ''));
-    const shaAsset = assets.find((a) => /SHA256SUMS\.txt$/i.test(a.name || ''));
+    const releaseUrl = finalUrl;
 
     if (!latest || !isNewerVersion(latest, current)) {
-      updateState = { status: 'upToDate', latestVersion: current, notes: '', installerPath: '', releaseUrl: '', progress: 100, error: '' };
+      updateState = { status: 'upToDate', latestVersion: current, notes: '', installerPath: '', releaseUrl, progress: 100, error: '' };
       broadcastState(true);
       if (interactive) {
         await dialog.showMessageBox(mainWindow, {
@@ -744,25 +751,25 @@ async function checkForUpdates(interactive = false) {
       return updateState;
     }
 
+    let setupName = `OER-Download-Manager-Setup-${latest}.exe`;
     let expectedSha256 = '';
-    if (setupAsset && shaAsset && shaAsset.browser_download_url) {
-      try {
-        const shaRes = await httpRequest(shaAsset.browser_download_url);
-        let shaText = '';
-        for await (const c of shaRes.res) shaText += c;
-        for (const line of shaText.split(/\r?\n/)) {
-          const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-          if (m && m[2].trim() === setupAsset.name) {
-            expectedSha256 = m[1];
-            break;
-          }
+    try {
+      const shaRes = await httpRequest(`https://github.com/${repo}/releases/download/${rawTag}/SHA256SUMS.txt`, { timeoutMs: 15000 });
+      let shaText = '';
+      for await (const c of shaRes.res) shaText += c;
+      for (const line of shaText.split(/\r?\n/)) {
+        const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+        if (m && /setup.*\.exe$/i.test(m[2].trim())) {
+          expectedSha256 = m[1];
+          setupName = m[2].trim();
+          break;
         }
-      } catch {}
-    }
+      }
+    } catch {}
 
-    const releaseUrl = data.html_url || `https://github.com/${repo}/releases/latest`;
-    if (setupAsset && setupAsset.browser_download_url && (settings.autoUpdateApp !== false || interactive)) {
-      const destPath = path.join(updatesDir, setupAsset.name);
+    const setupUrl = `https://github.com/${repo}/releases/download/${rawTag}/${encodeURIComponent(setupName)}`;
+    if (settings.autoUpdateApp !== false || interactive) {
+      const destPath = path.join(updatesDir, setupName);
       let alreadyVerified = false;
       if (fs.existsSync(destPath)) {
         if (!expectedSha256 || (await computeFileSha256(destPath)).toLowerCase() === expectedSha256.toLowerCase()) {
@@ -771,9 +778,9 @@ async function checkForUpdates(interactive = false) {
       }
 
       if (!alreadyVerified) {
-        updateState = { status: 'downloading', latestVersion: latest, notes: String(data.body || ''), installerPath: '', releaseUrl, progress: 0, error: '' };
+        updateState = { status: 'downloading', latestVersion: latest, notes: '', installerPath: '', releaseUrl, progress: 0, error: '' };
         broadcastState(true);
-        await downloadUpdateAsset(setupAsset.browser_download_url, destPath);
+        await downloadUpdateAsset(setupUrl, destPath);
         if (expectedSha256) {
           const actual = await computeFileSha256(destPath);
           if (actual.toLowerCase() !== expectedSha256.toLowerCase()) {
@@ -786,7 +793,7 @@ async function checkForUpdates(interactive = false) {
       updateState = {
         status: 'ready',
         latestVersion: latest,
-        notes: String(data.body || '').slice(0, 600),
+        notes: '',
         installerPath: destPath,
         releaseUrl,
         progress: 100,
@@ -795,12 +802,12 @@ async function checkForUpdates(interactive = false) {
       broadcastState(true);
       notifyUser(
         tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
-        tr ? 'Güncelleme arka planda indirildi ve doğrulandı. Kurmak için uygulamaya tıklayın.' : 'Update downloaded & verified. Click the app to install.'
+        tr ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenip yeniden başlar.' : 'Update ready. Click to auto-update and relaunch.'
       );
       return updateState;
     }
 
-    updateState = { status: 'ready', latestVersion: latest, notes: String(data.body || ''), installerPath: '', releaseUrl, progress: 0, error: '' };
+    updateState = { status: 'ready', latestVersion: latest, notes: '', installerPath: '', releaseUrl, progress: 0, error: '' };
     broadcastState(true);
     return updateState;
   } catch (err) {

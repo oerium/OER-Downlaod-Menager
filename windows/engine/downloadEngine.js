@@ -1101,11 +1101,13 @@ class DownloadEngine {
         const q = opts.quality || (opts.maxHeight ? String(opts.maxHeight) : (s.videoMaxHeight ? String(s.videoMaxHeight) : 'best'));
         const container = s.videoContainer || 'mp4';
         if (q !== 'best' && q !== '0' && /^\d+$/.test(String(q))) {
-          args.push('-f', `bv*[height<=${q}][ext=mp4]+ba[ext=m4a]/bv*[height<=${q}]+ba/b[height<=${q}]/best`);
+          args.push('-f', `bv*[height<=${q}][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=${q}][vcodec^=avc1]+ba/bv*[height<=${q}][ext=mp4]+ba[ext=m4a]/bv*[height<=${q}]+ba/b[height<=${q}]/best`);
         } else {
-          args.push('-f', 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best');
+          args.push('-f', 'bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*[vcodec^=avc1]+ba/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/best');
         }
-        if (container && container !== 'original') {
+        if (container === 'mp4') {
+          args.push('-S', 'vcodec:h264,acodec:aac,ext:mp4:m4a', '--merge-output-format', 'mp4', '--remux-video', 'mp4');
+        } else if (container && container !== 'original') {
           args.push('--merge-output-format', container);
         }
         if (opts.includeSubtitles) {

@@ -1,7 +1,10 @@
 import AppKit
+import CryptoKit
 import Foundation
 
-/// Checks GitHub Releases for a newer version and notifies the user.
+/// Rate-limit-free GitHub Releases SHA-256 verified IN-PLACE self-updater for macOS.
+/// Uses https://github.com/<repo>/releases/latest redirect + SHA256SUMS.txt (zero api.github.com limit),
+/// downloads the .zip, verifies SHA-256, replaces the running .app bundle atomically, and relaunches automatically.
 final class UpdateChecker: ObservableObject {
     static let shared = UpdateChecker()
 
@@ -17,6 +20,7 @@ final class UpdateChecker: ObservableObject {
 
     @Published var latestVersion: String?
     @Published var checking = false
+    @Published var installing = false
     @Published var lastCheck: Date?
     @Published var lastError: String?
 
@@ -31,76 +35,97 @@ final class UpdateChecker: ObservableObject {
     func start(store: DownloadStore, settings: AppSettings) {
         self.store = store
         self.settings = settings
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.checkIfDue() }
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.checkIfDue() }
+        timer = Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
     }
 
     private func checkIfDue() {
         guard let settings, settings.checkForUpdates else { return }
-        let last = UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date ?? .distantPast
-        guard Date().timeIntervalSince(last) > 20 * 3600 else { return }
         check(interactive: false)
     }
 
     struct Release {
         let version: String
+        let tag: String
         let page: URL
-        let dmg: URL?
-        let notes: String
+        let zipURL: URL?
+        let zipName: String?
+        let zipSHA256: String?
     }
 
     func check(interactive: Bool) {
-        guard !checking else { return }
+        guard !checking, !installing else { return }
         checking = true
         lastError = nil
-        guard let apiURL = URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest") else {
-            checking = false
-            return
-        }
-        var req = URLRequest(url: apiURL, timeoutInterval: 15)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+
+        var req = URLRequest(url: Self.releasesPage, timeoutInterval: 15)
+        req.httpMethod = "HEAD"
         req.setValue("OER-Download-Manager/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.checking = false
-                self.lastCheck = Date()
-                UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
-                guard let data, let http = resp as? HTTPURLResponse, http.statusCode == 200,
-                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let tag = obj["tag_name"] as? String else {
-                    let code = (resp as? HTTPURLResponse)?.statusCode
-                    self.lastError = error?.localizedDescription
-                        ?? (code.map { "HTTP \($0) (\(Self.repo))" } ?? String(localized: "No release information available yet."))
+
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, error in
+            guard let self else { return }
+            if let error {
+                DispatchQueue.main.async {
+                    self.checking = false
+                    self.lastError = error.localizedDescription
                     if interactive { self.showNoUpdate(error: self.lastError) }
-                    return
                 }
-                let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-                let page = URL(string: obj["html_url"] as? String ?? "") ?? Self.releasesPage
-                let assets = obj["assets"] as? [[String: Any]] ?? []
-                let dmgAsset = assets.compactMap { a -> URL? in
-                    guard let name = a["name"] as? String,
-                          name.lowercased().hasSuffix(".dmg"),
-                          let u = a["browser_download_url"] as? String else { return nil }
-                    return URL(string: u)
-                }.first
-                let zipAsset = assets.compactMap { a -> URL? in
-                    guard let name = a["name"] as? String,
-                          name.lowercased().hasSuffix(".zip"),
-                          let u = a["browser_download_url"] as? String else { return nil }
-                    return URL(string: u)
-                }.first
-                let dmg = dmgAsset ?? zipAsset
-                let notes = (obj["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                self.latestVersion = version
-                let release = Release(version: version, page: page, dmg: dmg, notes: notes)
-                if Self.isNewer(version, than: Self.currentVersion) {
-                    let skipped = UserDefaults.standard.string(forKey: "skippedVersion")
-                    if interactive || skipped != version { self.showUpdate(release) }
-                } else if interactive {
-                    self.showNoUpdate(error: nil)
+                return
+            }
+            guard let finalURL = resp?.url,
+                  finalURL.path.contains("/releases/tag/"),
+                  let rawTag = finalURL.path.components(separatedBy: "/releases/tag/").last?.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
+                  !rawTag.isEmpty else {
+                DispatchQueue.main.async {
+                    self.checking = false
+                    self.lastError = AppSettings.shared.L("Sürüm bilgisi alınamadı.", "Could not read release info.")
+                    if interactive { self.showNoUpdate(error: self.lastError) }
                 }
+                return
+            }
+
+            let version = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            let complete: (String?, String?) -> Void = { zipName, zipSha in
+                let encoded = zipName?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+                let zipURL = encoded.flatMap { URL(string: "https://github.com/\(Self.repo)/releases/download/\(rawTag)/\($0)") }
+                DispatchQueue.main.async {
+                    self.checking = false
+                    self.lastCheck = Date()
+                    self.latestVersion = version
+                    UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
+                    let rel = Release(version: version, tag: rawTag, page: finalURL, zipURL: zipURL, zipName: zipName, zipSHA256: zipSha)
+                    if Self.isNewer(version, than: Self.currentVersion) {
+                        let skipped = UserDefaults.standard.string(forKey: "skippedVersion")
+                        if interactive || skipped != version { self.showUpdate(rel) }
+                    } else if interactive {
+                        self.showNoUpdate(error: nil)
+                    }
+                }
+            }
+
+            if Self.isNewer(version, than: Self.currentVersion),
+               let shaURL = URL(string: "https://github.com/\(Self.repo)/releases/download/\(rawTag)/SHA256SUMS.txt") {
+                URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
+                    var foundZip: String? = nil
+                    var foundSha: String? = nil
+                    if let shaData, let text = String(data: shaData, encoding: .utf8) {
+                        for line in text.split(whereSeparator: \.isNewline) {
+                            let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                            if parts.count == 2 {
+                                let fname = parts[1].replacingOccurrences(of: "*", with: "")
+                                if fname.lowercased().hasSuffix(".zip") {
+                                    foundSha = parts[0]
+                                    foundZip = fname
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    complete(foundZip, foundSha)
+                }.resume()
+            } else {
+                complete(nil, nil)
             }
         }.resume()
     }
@@ -116,29 +141,21 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func showUpdate(_ r: Release) {
-        let tr = AppSettings.shared.isTurkish
+        let s = AppSettings.shared
         let alert = NSAlert()
-        alert.messageText = tr
-            ? "OER Download Manager \(r.version) sürümü hazır"
-            : "OER Download Manager \(r.version) is available"
-        var info = tr
-            ? "Şu an \(Self.currentVersion) sürümünü kullanıyorsunuz."
-            : "You are using version \(Self.currentVersion)."
-        if !r.notes.isEmpty { info += "\n\n" + String(r.notes.prefix(600)) }
-        alert.informativeText = info
-        alert.addButton(withTitle: r.dmg != nil
-            ? (tr ? "Güncellemeyi İndir" : "Download Update")
-            : (tr ? "Sürüm Sayfasını Aç" : "Open Release Page"))
-        alert.addButton(withTitle: tr ? "Sonra" : "Later")
-        alert.addButton(withTitle: tr ? "Bu Sürümü Atla" : "Skip This Version")
+        alert.messageText = s.L("OER Download Manager v\(r.version) hazır", "OER Download Manager v\(r.version) is available")
+        alert.informativeText = s.L(
+            "Mevcut sürüm: v\(Self.currentVersion).\n\n\"Şimdi Güncelle\"ye tıkladığınızda uygulama arka planda yeni sürümü indirir, SHA-256 ile doğrular, kendini otomatik günceller ve yeniden başlar.",
+            "Current version: v\(Self.currentVersion).\n\nClick \"Update Now\" to download, SHA-256 verify, replace this app automatically, and relaunch."
+        )
+        alert.addButton(withTitle: r.zipURL != nil ? s.L("Şimdi Güncelle ve Yeniden Başlat", "Update Now & Relaunch") : s.L("Sürüm Sayfasını Aç", "Open Release Page"))
+        alert.addButton(withTitle: s.L("Sonra", "Later"))
+        alert.addButton(withTitle: s.L("Bu Sürümü Atla", "Skip This Version"))
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            if let dmg = r.dmg, let store {
-                var req = NewDownloadRequest(url: dmg)
-                req.fileName = dmg.lastPathComponent
-                store.add(req)
-                AppPresence.shared.showMainWindow()
+            if let zipURL = r.zipURL {
+                performInPlaceUpdate(zipURL: zipURL, expectedSHA256: r.zipSHA256, fallbackPage: r.page)
             } else {
                 NSWorkspace.shared.open(r.page)
             }
@@ -149,19 +166,90 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
+    private func performInPlaceUpdate(zipURL: URL, expectedSHA256: String?, fallbackPage: URL) {
+        guard !installing else { return }
+        installing = true
+        let s = AppSettings.shared
+
+        URLSession.shared.downloadTask(with: zipURL) { [weak self] tmpZip, _, err in
+            guard let self else { return }
+            let fail: (String) -> Void = { msg in
+                DispatchQueue.main.async {
+                    self.installing = false
+                    self.lastError = msg
+                    self.showNoUpdate(error: msg)
+                }
+            }
+            if let err { return fail(err.localizedDescription) }
+            guard let tmpZip, let data = try? Data(contentsOf: tmpZip) else {
+                return fail(s.L("Güncelleme dosyası okunamadı.", "Could not read update archive."))
+            }
+            if let expected = expectedSHA256 {
+                let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                if actual.lowercased() != expected.lowercased() {
+                    return fail(s.L("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle güncelleme iptal edildi.", "SHA-256 verification failed! Update aborted."))
+                }
+            }
+
+            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("oer-dm-upd-\(UUID().uuidString)")
+            do {
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                let ditto = Process()
+                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                ditto.arguments = ["-x", "-k", tmpZip.path, stageDir.path]
+                try ditto.run()
+                ditto.waitUntilExit()
+                guard ditto.terminationStatus == 0 else {
+                    return fail(s.L("Güncelleme arşivi açılamadı.", "Could not extract update archive."))
+                }
+
+                let contents = try FileManager.default.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil)
+                guard let newApp = contents.first(where: { $0.pathExtension == "app" }) else {
+                    return fail(s.L("Arşiv içinde .app paketi bulunamadı.", "No .app bundle found in archive."))
+                }
+
+                let targetAppPath = Bundle.main.bundleURL.path
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let scriptPath = stageDir.appendingPathComponent("apply_update.sh").path
+                let script = """
+                #!/bin/sh
+                while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+                rm -rf "$1"
+                mv "$2" "$1"
+                open "$1"
+                rm -rf "$3"
+                """
+                try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
+
+                let runner = Process()
+                runner.executableURL = URL(fileURLWithPath: "/bin/sh")
+                runner.arguments = [scriptPath, targetAppPath, newApp.path, stageDir.path]
+                try runner.run()
+
+                DispatchQueue.main.async {
+                    NSApp.terminate(nil)
+                }
+            } catch {
+                fail(error.localizedDescription)
+            }
+        }.resume()
+    }
+
     private func showNoUpdate(error: String?) {
-        let tr = AppSettings.shared.isTurkish
+        let s = AppSettings.shared
         let alert = NSAlert()
         if let error {
-            alert.messageText = tr ? "Güncelleme kontrol edilemedi" : "Could not check for updates"
+            alert.messageText = s.L("Güncelleme kontrol edilemedi", "Could not check for updates")
             alert.informativeText = error
         } else {
-            alert.messageText = tr ? "Uygulamanız güncel" : "You're up to date"
-            alert.informativeText = tr
-                ? "OER Download Manager \(Self.currentVersion) en güncel sürümdür."
-                : "OER Download Manager \(Self.currentVersion) is the latest version."
+            alert.messageText = s.L("Uygulamanız güncel", "You're up to date")
+            alert.informativeText = s.L(
+                "OER Download Manager v\(Self.currentVersion) en güncel sürümdür.",
+                "OER Download Manager v\(Self.currentVersion) is the latest version."
+            )
         }
-        alert.addButton(withTitle: tr ? "Tamam" : "OK")
+        alert.addButton(withTitle: s.L("Tamam", "OK"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }

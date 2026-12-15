@@ -197,9 +197,9 @@ final class AppSettings: ObservableObject {
         var args: [String] = []
         switch videoContainer {
         case "mp4":
-            // Prefer H.264 + AAC so the file plays everywhere (QuickTime, iOS); fall back to anything and merge into mp4.
-            expr = "bv*\(h)[vcodec^=avc1]+ba[acodec^=mp4a]/bv*\(h)[ext=mp4]+ba[ext=m4a]/bv*\(h)+ba/b\(h)/b"
-            args = ["--merge-output-format", "mp4", "--remux-video", "mp4"]
+            // Prefer H.264 (avc1) + AAC (mp4a) so videos never play as audio-only in QuickTime / Windows Media Player / Premiere.
+            expr = "bv*\(h)[vcodec^=avc1]+ba[acodec^=mp4a]/bv*\(h)[vcodec^=avc1]+ba/bv*\(h)[ext=mp4]+ba[ext=m4a]/bv*\(h)+ba/b\(h)/b"
+            args = ["-S", "vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4", "--remux-video", "mp4"]
         case "webm":
             expr = "bv*\(h)[ext=webm]+ba[ext=webm]/bv*\(h)+ba/b\(h)/b"
             args = ["--merge-output-format", "webm"]
