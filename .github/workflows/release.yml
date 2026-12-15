@@ -140,3 +140,15 @@ jobs:
             Mevcut kullanıcılar uygulama içinden otomatik güncelleme bildirimi alacaktır.
           files: |
             release-assets/*
+
+      - name: Eski Sürümleri ve Eski Etiketleri Otomatik Temizle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ steps.ver.outputs.TAG }}
+        run: |
+          for tag in $(gh release list --repo "${{ github.repository }}" --limit 50 --json tagName -q '.[].tagName'); do
+            if [ "$tag" != "$CURRENT_TAG" ]; then
+              echo "Eski sürüm siliniyor: $tag"
+              gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
+            fi
+          done
