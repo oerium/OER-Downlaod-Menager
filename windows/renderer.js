@@ -22,7 +22,7 @@ const I18N = {
     cat_document: 'Belgeler', cat_compressed: 'Arşivler', cat_other: 'Diğer',
     tbAdd: 'URL Ekle', tbStart: 'Başlat', tbStop: 'Durdur', tbClear: 'Temizle', tbWizard: 'Eklenti Kur', settings: 'Ayarlar',
     installUpdateNow: 'Şimdi Güncelle ve Yeniden Başlat', later: 'Sonra',
-    autoUpdateApp: 'Yeni uygulama sürümlerini arka planda otomatik indir ve doğrula',
+    autoUpdateApp: 'Güncellemeleri arka planda indir, doğrula ve boşta kur',
     autoUpdateTools: 'Video motorlarını (yt-dlp, FFmpeg, Deno, gallery-dl) otomatik kur ve güncel tut',
     openWizardBtn: 'Kurulum Sihirbazını Aç…',
     wizBack: 'Geri', wizSkip: 'Bu Tarayıcıyı Atla', wizNext: 'İleri', wizNextBrowser: 'Sonraki Tarayıcı', wizFinish: 'Bitir',
@@ -81,7 +81,7 @@ const I18N = {
     cat_document: 'Documents', cat_compressed: 'Archives', cat_other: 'Other',
     tbAdd: 'Add URL', tbStart: 'Start Queue', tbStop: 'Stop All', tbClear: 'Clear Finished', tbWizard: 'Setup Extension', settings: 'Settings',
     installUpdateNow: 'Install Update & Restart', later: 'Later',
-    autoUpdateApp: 'Automatically download and verify app updates in the background',
+    autoUpdateApp: 'Download and verify updates in the background and install when idle',
     autoUpdateTools: 'Automatically install and update video engines (yt-dlp, FFmpeg, Deno, gallery-dl)',
     openWizardBtn: 'Open Setup Wizard…',
     wizBack: 'Back', wizSkip: 'Skip This Browser', wizNext: 'Next', wizNextBrowser: 'Next Browser', wizFinish: 'Finish',
@@ -378,7 +378,7 @@ function renderSystemBanners(state, lang) {
   const upd = state.update || {};
   const updEl = document.getElementById('updateBanner');
   const updBtn = document.getElementById('installUpdateNowBtn');
-  if (!updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready' || upd.status === 'installing')) {
+  if (state.settings?.autoUpdateApp === false && !updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready' || upd.status === 'installing')) {
     updEl.hidden = false;
     if (upd.status === 'downloading') {
       document.getElementById('updateBannerText').textContent = tr
@@ -390,6 +390,12 @@ function renderSystemBanners(state, lang) {
         ? `OER Download Manager v${upd.latestVersion} kuruluyor, uygulama kapanıp yeniden açılacak…`
         : `Installing OER Download Manager v${upd.latestVersion}, restarting shortly…`;
       updBtn.hidden = true;
+    } else if (!upd.installerPath) {
+      document.getElementById('updateBannerText').textContent = tr
+        ? `OER Download Manager v${upd.latestVersion} indirilebilir.`
+        : `OER Download Manager v${upd.latestVersion} is available.`;
+      updBtn.disabled = false;
+      updBtn.hidden = false;
     } else {
       document.getElementById('updateBannerText').textContent = tr
         ? `✓ OER Download Manager v${upd.latestVersion} arka planda indirildi ve SHA-256 doğrulandı.`
@@ -683,10 +689,10 @@ document.getElementById('cancelAddBtn').addEventListener('click', () => addModal
 function parseTrimSeconds(raw) {
   const s = String(raw || '').trim().replace(/\./g, ':');
   if (!s) return null;
-  if (/^\d+$/.test(s)) return parseInt(s, 10);
-  const parts = s.split(':').map(Number);
-  if (parts.some(isNaN) || parts.length < 2 || parts.length > 3) return NaN;
-  return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
+  const parts = s.split(':');
+  if (parts.length > 3 || parts.some(p => !/^\d+$/.test(p) || Number(p) > 99999999)) return NaN;
+  if (parts.length > 1 && (+parts.at(-1) >= 60 || (parts.length === 3 && +parts[1] >= 60))) return NaN;
+  return parts.reduce((v,p) => v*60+Number(p),0);
 }
 
 document.getElementById('startAddBtn').addEventListener('click', async () => {
@@ -696,13 +702,13 @@ document.getElementById('startAddBtn').addEventListener('click', async () => {
   const quality = document.getElementById('qualitySelect').value;
   const trimStart = document.getElementById('trimStartInput').value.trim();
   const trimEnd = document.getElementById('trimEndInput').value.trim();
-  if (trimStart && trimEnd) {
-    const sSec = parseTrimSeconds(trimStart);
-    const eSec = parseTrimSeconds(trimEnd);
+  if (trimStart || trimEnd) {
+    const sSec = parseTrimSeconds(trimStart || '0');
+    const eSec = !trimEnd || /^inf$/i.test(trimEnd) ? Infinity : parseTrimSeconds(trimEnd);
     if (isNaN(sSec) || isNaN(eSec) || sSec >= eSec) {
       const errEl = document.getElementById('urlError');
       const tr = (currentState?.settings?.lang || 'tr') !== 'en';
-      errEl.textContent = tr ? 'Başlangıç süresi bitiş süresinden küçük olmalıdır.' : 'Start time must be earlier than end time.';
+      errEl.textContent = tr ? 'Geçerli bir başlangıç ve daha geç bir bitiş girin.' : 'Enter valid times with end after start.';
       errEl.hidden = false;
       return;
     }

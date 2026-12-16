@@ -259,9 +259,18 @@ function prepareBrowserFiles(browserId) {
   const bundled = getBundledExtensionDir();
   const target = getBrowserPluginDir(browserId);
   if (fs.existsSync(bundled)) {
-    copyDirRecursive(bundled, target);
+    const stage = target + '.stage-' + crypto.randomUUID();
+    const backup = stage + '.previous';
+    try {
+      copyDirRecursive(bundled, stage);
+      if (!readManifestVersion(stage) || readManifestVersion(stage) !== readManifestVersion(bundled)) throw new Error('Invalid extension');
+      if (fs.existsSync(target)) fs.renameSync(target,backup);
+      try { fs.renameSync(stage,target); }
+      catch (e) { if (fs.existsSync(backup)) fs.renameSync(backup,target); throw e; }
+      fs.rmSync(backup,{recursive:true,force:true});
+    } finally { fs.rmSync(stage,{recursive:true,force:true}); }
   } else {
-    fs.mkdirSync(target, { recursive: true });
+    throw new Error('Missing bundled extension');
   }
   const def = BROWSER_DEFS.find((b) => b.id === browserId);
   try {
@@ -280,7 +289,7 @@ function refreshOutdatedPluginFolders() {
     const dir = getBrowserPluginDir(b.id);
     const curVer = readManifestVersion(dir);
     if (curVer && curVer !== bundledVer) {
-      try { prepareBrowserFiles(b.id); } catch {}
+      try { prepareBrowserFiles(b.id); } catch (e) { console.warn('Extension update failed',b.id,e.message); }
     }
   }
 }
@@ -397,12 +406,12 @@ async function autoBootstrapTools() {
   const required = ['yt-dlp', 'ffmpeg', 'deno', 'gallery-dl'];
   const missing = required.filter((t) => !toolManager.findBinary(t));
 
-  // Also check if yt-dlp is older than 7 days for auto-update
+  // Also check if yt-dlp is older than one day for auto-update
   const ytdlpPath = toolManager.findBinary('yt-dlp');
   if (ytdlpPath && settings.autoUpdateYtDlp !== false) {
     try {
       const ageDays = (Date.now() - fs.statSync(ytdlpPath).mtimeMs) / (1000 * 60 * 60 * 24);
-      if (ageDays > 2 && !missing.includes('yt-dlp')) {
+      if (ageDays >= 1 && !missing.includes('yt-dlp')) {
         missing.push('yt-dlp');
       }
     } catch {}
@@ -912,7 +921,18 @@ async function downloadUpdateAsset(url, destPath) {
   return destPath;
 }
 
-let lastNotifiedUpdateVersion = '';
+let pendingInstall = null;
+let verifyingUpdate = false;
+function busyForUpdate() {
+  return bootstrapState.active || engine.conversions > 0 || toolManager._installing.size > 0 ||
+    engine.activeControllers.size > 0 ||
+    engine.downloads.some(d => ['queued','probing','downloading'].includes(d.state));
+}
+function canInstall(job) {
+  if (job !== pendingInstall || updateState.status !== 'ready' || busyForUpdate()) return false;
+  return job.interactive || (settings.checkForUpdates !== false && settings.autoUpdateApp !== false &&
+    !shouldSkipAutoInstallLoop(job.version) && !BrowserWindow.getFocusedWindow());
+}
 
 function getUpdateAttemptFile() {
   return path.join(appDataDir, 'update-attempt.json');
@@ -943,116 +963,66 @@ function shouldSkipAutoInstallLoop(version) {
   return prev.version === version && (prev.attempts || 0) >= 2 && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
 }
 
-function buildWindowsUpdaterScript({ isPortable }) {
-  if (isPortable) {
-    return [
-      '$ErrorActionPreference = "SilentlyContinue"',
-      '$waitPid = [int]$env:OER_WAIT_PID',
-      '$installer = $env:OER_INSTALLER',
-      '$appExe = $env:OER_APP_EXE',
-      'for ($i = 0; $i -lt 50; $i++) {',
-      '  if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }',
-      '  Start-Sleep -Milliseconds 300',
-      '}',
-      'Start-Sleep -Milliseconds 600',
-      'for ($j = 0; $j -lt 12; $j++) {',
-      '  try {',
-      '    Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop',
-      '    break',
-      '  } catch {',
-      '    Start-Sleep -Milliseconds 500',
-      '  }',
-      '}',
-      'if (Test-Path -LiteralPath $appExe) {',
-      '  Start-Process -FilePath $appExe',
-      '}',
-      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
-    ].join('\r\n');
+// Use the standard per-user NSIS installer or atomically exchange a portable file.
+const applyRelease = String.raw`
+$ErrorActionPreference = 'Stop'
+$exe = $env:OER_APP_EXE
+$package = $env:OER_INSTALLER
+$target = $exe
+$swapped = $false
+$backup = $exe + '.previous'
+$stage = $exe + '.staged'
+$running = Get-Process -Id ([int]$env:OER_WAIT_PID) -ErrorAction SilentlyContinue
+if ($running -and !$running.WaitForExit(30000)) { exit 1 }
+try {
+  if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $env:OER_SHA) { throw 'Invalid package' }
+  if ($env:OER_PORTABLE -eq '1') {
+    Copy-Item -LiteralPath $package -Destination $stage -Force
+    if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $env:OER_SHA) { throw 'Invalid copy' }
+    [IO.File]::Replace($stage,$exe,$backup)
+    $swapped = $true
+  } else {
+    $proc = Start-Process -FilePath $package -ArgumentList '/S' -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
+    $local = Join-Path $env:LOCALAPPDATA 'Programs\oer-download-manager\OER Download Manager.exe'
+    if (Test-Path -LiteralPath $local) { $target = $local }
   }
-  return [
-    '$ErrorActionPreference = "SilentlyContinue"',
-    '$waitPid = [int]$env:OER_WAIT_PID',
-    '$procName = $env:OER_PROC_NAME',
-    '$installer = $env:OER_INSTALLER',
-    '$appExe = $env:OER_APP_EXE',
-    '$installDir = $env:OER_INSTALL_DIR',
-    'for ($i = 0; $i -lt 50; $i++) {',
-    '  if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }',
-    '  Start-Sleep -Milliseconds 300',
-    '}',
-    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'for ($k = 0; $k -lt 20; $k++) {',
-    '  try {',
-    '    $fs = [IO.File]::Open($appExe, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)',
-    '    $fs.Close()',
-    '    break',
-    '  } catch {',
-    '    Start-Sleep -Milliseconds 350',
-    '  }',
-    '}',
-    '$p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
-    'if ($null -eq $p -or $p.ExitCode -ne 0) {',
-    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
-    '}',
-    'Start-Sleep -Milliseconds 900',
-    '$localExe = Join-Path $env:LOCALAPPDATA "Programs\oer-download-manager\OER Download Manager.exe"',
-    '$launchExe = $appExe',
-    'if (Test-Path -LiteralPath $localExe) {',
-    '  if (-not (Test-Path -LiteralPath $appExe) -or ((Get-Item -LiteralPath $localExe).LastWriteTimeUtc -ge (Get-Item -LiteralPath $appExe).LastWriteTimeUtc)) {',
-    '    $launchExe = $localExe',
-    '  }',
-    '}',
-    'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) {',
-    '  if (Test-Path -LiteralPath $launchExe) {',
-    '    Start-Process -FilePath $launchExe',
-    '  }',
-    '}',
-    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
-  ].join('\r\n');
+  Start-Process -FilePath $target -ArgumentList '--oer-updated'
+} catch {
+  if ($swapped -and (Test-Path -LiteralPath $backup)) {
+    if (Test-Path -LiteralPath $exe) { [IO.File]::Replace($backup,$exe,$null) }
+    else { Move-Item -LiteralPath $backup -Destination $exe }
+  }
+  if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--oer-updated' }
 }
+`;
 
-function installReadyUpdateAndQuit() {
-  if (updateState.status === 'installing') return { ok: true };
-  if (!updateState.installerPath || !fs.existsSync(updateState.installerPath)) {
-    updateState = { ...updateState, status: 'idle', error: '' };
-    broadcastState(true);
-    if (updateState.releaseUrl) shell.openExternal(updateState.releaseUrl);
-    return { ok: false };
-  }
-  updateState = { ...updateState, status: 'installing', error: '' };
-  broadcastState(true);
-  recordUpdateAttempt(updateState.latestVersion || '');
-
-  const installer = updateState.installerPath;
-  const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
-  const exePath = portableTarget || process.execPath;
-  const installDir = path.dirname(exePath);
-  const procName = path.basename(exePath, '.exe');
-  const isPortable = Boolean(portableTarget);
-
+async function installReadyUpdateAndQuit(manual = false) {
+  const job = pendingInstall;
+  if (manual && job) job.interactive = true;
+  if (!job || verifyingUpdate || !canInstall(job)) return { ok:false };
+  verifyingUpdate = true;
   try {
-    const scriptPath = path.join(os.tmpdir(), `oer-dm-update-${Date.now()}.ps1`);
-    fs.writeFileSync(scriptPath, buildWindowsUpdaterScript({ isPortable }), 'utf8');
-    const child = spawn('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath
-    ], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: {
-        ...process.env,
-        OER_WAIT_PID: String(process.pid),
-        OER_PROC_NAME: procName,
-        OER_INSTALLER: installer,
-        OER_APP_EXE: exePath,
-        OER_INSTALL_DIR: installDir
-      }
+    if ((await computeFileSha256(job.file)).toLowerCase() !== job.sha.toLowerCase()) throw new Error('SHA-256 mismatch');
+    if (!canInstall(job)) return { ok:false };
+    const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+    updateState.status = 'installing';
+    broadcastState(true);
+    const child = spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',applyRelease],{
+      detached:true, stdio:'ignore', windowsHide:true,
+      env:{...process.env,OER_APP_EXE:portable || process.execPath,OER_WAIT_PID:String(process.pid),
+           OER_INSTALLER:job.file,OER_SHA:job.sha,OER_PORTABLE:portable ? '1':'0'}
     });
+    await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});
     child.unref();
-  } catch {
-    shell.openPath(installer);
-  }
+    recordUpdateAttempt(job.version);
+    pendingInstall = null;
+  } catch (err) {
+    updateState = {...updateState,status:'error',error:err.message,installerPath:''};
+    pendingInstall = null;
+    broadcastState(true);
+    return {ok:false};
+  } finally { verifyingUpdate = false; }
   isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
@@ -1067,6 +1037,10 @@ function installReadyUpdateAndQuit() {
 
 async function checkForUpdates(interactive = false) {
   if (['checking', 'downloading', 'installing'].includes(updateState.status)) return updateState;
+  if (pendingInstall && updateState.status === 'ready') {
+    await installReadyUpdateAndQuit(interactive);
+    return updateState;
+  }
   const repo = resolveUpdateRepo(settings.githubUpdateRepo);
   const tr = settings.lang !== 'en';
   const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
@@ -1087,6 +1061,7 @@ async function checkForUpdates(interactive = false) {
     if (!tagMatch) throw new Error(tr ? 'Sürüm bilgisi alınamadı.' : 'Could not read release tag.');
     const rawTag = decodeURIComponent(tagMatch[1]);
     const latest = rawTag.replace(/^v/i, '');
+    if (!/^\d+\.\d+\.\d+$/.test(latest)) throw new Error('Invalid version');
     const current = app.getVersion();
     const releaseUrl = finalUrl;
 
@@ -1113,7 +1088,7 @@ async function checkForUpdates(interactive = false) {
       for await (const c of shaRes.res) shaText += c;
       for (const line of shaText.split(/\r?\n/)) {
         const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-        if (m && assetRegex.test(m[2].trim())) {
+        if (m && m[2].trim() === assetName && assetRegex.test(assetName)) {
           expectedSha256 = m[1];
           assetName = m[2].trim();
           break;
@@ -1121,13 +1096,14 @@ async function checkForUpdates(interactive = false) {
       }
     } catch {}
 
+    if (!expectedSha256) throw new Error('Missing SHA-256 for '+assetName);
     const ghAssetName = assetName.replace(/\s+/g, '.');
     const setupUrl = `https://github.com/${repo}/releases/download/${rawTag}/${encodeURIComponent(ghAssetName)}`;
     if (settings.autoUpdateApp !== false || interactive) {
       const destPath = path.join(updatesDir, ghAssetName);
       let alreadyVerified = false;
       if (fs.existsSync(destPath)) {
-        if (!expectedSha256 || (await computeFileSha256(destPath)).toLowerCase() === expectedSha256.toLowerCase()) {
+        if ((await computeFileSha256(destPath)).toLowerCase() === expectedSha256.toLowerCase()) {
           alreadyVerified = true;
         }
       }
@@ -1156,27 +1132,8 @@ async function checkForUpdates(interactive = false) {
       };
       broadcastState(true);
 
-      const activeNow = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length;
-      const skipAutoLoop = shouldSkipAutoInstallLoop(latest);
-      if (activeNow === 0 && (interactive || (settings.autoUpdateApp !== false && !skipAutoLoop))) {
-        if (lastNotifiedUpdateVersion !== latest) {
-          lastNotifiedUpdateVersion = latest;
-          notifyUser(
-            tr ? `OER Download Manager v${latest} Kuruluyor` : `Installing OER Download Manager v${latest}`,
-            tr ? 'Güncelleme doğrulandı; uygulama kapatılıp yeni sürümle açılacak.' : 'Update verified; closing and relaunching with the new version.'
-          );
-        }
-        setTimeout(() => {
-          const stillIdle = engine.downloads.filter((d) => d.state === 'downloading' || d.state === 'probing').length === 0;
-          if (stillIdle) installReadyUpdateAndQuit();
-        }, 1200);
-      } else if (lastNotifiedUpdateVersion !== latest) {
-        lastNotifiedUpdateVersion = latest;
-        notifyUser(
-          tr ? `OER Download Manager v${latest} Hazır` : `OER Download Manager v${latest} Ready`,
-          tr ? 'Güncelleme hazır. Kurmak için uygulamadaki güncelle butonuna tıklayın.' : 'Update ready. Click update in the app to install.'
-        );
-      }
+      pendingInstall = {version:latest,sha:expectedSha256,file:destPath,interactive};
+      await installReadyUpdateAndQuit();
       return updateState;
     }
 
@@ -1212,6 +1169,7 @@ function createMainWindow() {
   const iconPath = fs.existsSync(icoPath) ? icoPath : (fs.existsSync(pngPath) ? pngPath : undefined);
 
   mainWindow = new BrowserWindow({
+    show: !process.argv.includes('--oer-updated'),
     width: 1080,
     height: 680,
     minWidth: 820,
@@ -1364,7 +1322,7 @@ ipcMain.handle('open-folder', async (_, dir) => {
   return { ok: true };
 });
 ipcMain.handle('check-updates', () => checkForUpdates(true));
-ipcMain.handle('install-ready-update', () => installReadyUpdateAndQuit());
+ipcMain.handle('install-ready-update', () => pendingInstall ? installReadyUpdateAndQuit(true) : checkForUpdates(true));
 ipcMain.handle('install-tool', async (_, toolName) => {
   try {
     const p = await toolManager.installTool(toolName);
@@ -1440,6 +1398,7 @@ if (!gotLock) {
     setTimeout(() => {
       if (settings.checkForUpdates !== false) checkForUpdates(false);
     }, 5000);
+    setInterval(() => { if (pendingInstall) void installReadyUpdateAndQuit(); }, 30000).unref();
     updateCheckTimer = setInterval(() => {
       if (settings.checkForUpdates !== false) checkForUpdates(false);
     }, 4 * 60 * 60 * 1000);
