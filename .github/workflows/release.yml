@@ -9,11 +9,7 @@ on:
       version:
         description: 'Sürüm numarası (örnek: 1.3.8)'
         required: true
-        default: '1.3.8'
-      include_macos:
-        description: 'GitHub macOS runner derlemesini dahil et'
-        type: boolean
-        default: false
+        default: '1.3.13'
 
 permissions:
   contents: write
@@ -21,30 +17,27 @@ permissions:
 jobs:
   build-macos:
     name: macOS Universal (.dmg + .zip)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
     runs-on: macos-15
-    continue-on-error: true
     steps:
       - name: Kaynak kodunu al
         uses: actions/checkout@v6
 
-      - name: Sürüm numarasını belirle
+      - name: Sürüm bilgisini doğrula
         id: ver
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            TAG="${GITHUB_REF_NAME}"
-            echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
-            echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
-          fi
+          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
 
       - name: macOS uygulaması derle ve DMG/ZIP paketle
         env:
           VERSION: ${{ steps.ver.outputs.VERSION }}
           SKIP_INSTALL: '1'
         run: |
+          sh scripts/test-torrent.sh
           chmod +x ./kur.sh
           ./kur.sh
           ls -lh build/
@@ -69,18 +62,15 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Sürüm numarasını belirle
+      - name: Sürüm bilgisini doğrula
         id: ver
         shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            TAG="${GITHUB_REF_NAME}"
-            echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
-            echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
-          fi
+          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
 
       - name: Windows sürümünü eşitle ve kurulum paketlerini derle
         working-directory: windows
@@ -89,7 +79,7 @@ jobs:
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${{ steps.ver.outputs.VERSION }}';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
           npm install
           npm test
-          npm run build:win
+          npm run build:win -- --publish never
           ls -lh dist/
 
       - name: Windows paketlerini aktar
@@ -102,20 +92,17 @@ jobs:
   publish-release:
     name: Birleşik GitHub Release Yayınla
     needs: [build-macos, build-windows]
-    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - name: Sürüm bilgisi
+      - name: Sürüm bilgisini doğrula
         id: ver
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "TAG=v${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            TAG="${GITHUB_REF_NAME}"
-            echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
-            echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
-          fi
+          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
 
       - name: Mevcut derleme paketlerini indir
         uses: actions/download-artifact@v7
@@ -127,37 +114,23 @@ jobs:
       - name: SHA-256 Doğrulama Dosyası Oluştur
         run: |
           cd release-assets
+          v="${{ steps.ver.outputs.VERSION }}"
+          mv "OER Download Manager $v.zip" "OER.Download.Manager.$v.zip"
+          for file in "OER.Download.Manager.$v.zip" "OER Download Manager $v.dmg" "OER-Download-Manager-Setup-$v.exe" "OER-Download-Manager-$v-Portable.exe"; do
+            test -s "$file"
+          done
           sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           ls -lh
 
       - name: Tek GitHub Release üzerinde macOS + Windows yayınla (Ücretsiz)
         uses: softprops/action-gh-release@v2
         with:
+          target_commitish: ${{ github.sha }}
           tag_name: ${{ steps.ver.outputs.TAG }}
           name: OER Download Manager ${{ steps.ver.outputs.VERSION }} (macOS & Windows)
           generate_release_notes: true
           body: |
-            ### Önemli Güncelleme — Windows Tam Yenileme & macOS Paritesi
-            - **Windows İndirme Motoru Baştan Yazıldı:** `yt-dlp`, `FFmpeg`, `Deno` (YouTube JS çözücü), `gallery-dl` (Instagram) ve `aria2c` (Torrent) otomatik kurulumu; YouTube çerez yedeklemesi, 4 katmanlı otomatik yeniden deneme (retry), gerçek Duraklat/Devam Et ve Cloudflare uyumlu tarayıcı başlıkları.
-            - **macOS ile Birebir Aynı Arayüz:** Sol kategori kenar çubuğu, sıralanabilir tablo, çok parçalı ilerleme çubuğu, IDM tarzı İndirme Detay penceresi, Sistem/Açık/Koyu tema + 8 OER vurgu rengi ve 5 sekmeli Ayarlar.
-            - **Güvenlik:** SHA-256 doğrulamalı otomatik güncelleyici ve 4 çözünürlüklü Windows `.ico` ikonu.
-
-            ### Kurulum
-            - **macOS:** `.dmg` dosyasını açıp uygulamayı `Applications` klasörüne sürükleyin. İlk açılışta uyarı çıkarsa uygulamaya **Sağ Tık → Aç** deyin.
-            - **Windows:** `OER-Download-Manager-Setup-${{ steps.ver.outputs.VERSION }}.exe` (veya `Portable.exe`) dosyasını çalıştırın. İlk açılışta Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** deyin.
-
-            Mevcut kullanıcılar uygulama içinden otomatik güncelleme bildirimi alacaktır.
+            macOS Universal ve Windows x64. Otomatik güncellemeler, indirme ve dönüştürme işleri bittiğinde uygulanır.
           files: |
             release-assets/*
-
-      - name: Eski Sürümleri ve Eski Etiketleri Otomatik Temizle
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CURRENT_TAG: ${{ steps.ver.outputs.TAG }}
-        run: |
-          for tag in $(gh release list --repo "${{ github.repository }}" --limit 50 --json tagName -q '.[].tagName'); do
-            if [ "$tag" != "$CURRENT_TAG" ]; then
-              echo "Eski sürüm siliniyor: $tag"
-              gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
-            fi
-          done
