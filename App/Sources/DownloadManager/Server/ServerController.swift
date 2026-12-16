@@ -53,8 +53,9 @@ final class ServerController: ObservableObject {
             alert.informativeText = String(localized: "\(kind.name) runs extension \(old), this app comes with \(new). Install the new add-on: Firefox asks you to confirm.")
             alert.addButton(withTitle: String(localized: "Add to Firefox"))
         } else {
-            if BrowserIntegration.filesPrepared(for: kind), !BrowserIntegration.filesUpToDate(for: kind) {
-                try? BrowserIntegration.prepareFiles(for: kind)
+            if !BrowserIntegration.filesUpToDate(for: kind) {
+                do { _ = try BrowserIntegration.prepareFiles(for: kind) }
+                catch { NSAlert(error: error).runModal(); return }
             }
             alert.informativeText = String(localized: "\(kind.name) runs extension \(old), this app comes with \(new). The extension folder has been updated; click the reload icon (↻) of OER Download Manager on the extensions page, or restart \(kind.name).")
             alert.addButton(withTitle: String(localized: "Open Extensions Page"))
@@ -105,7 +106,12 @@ final class ServerController: ObservableObject {
     private let settings: AppSettings
     private var cancellable: AnyCancellable?
 
-    static let version = "1.5.0"
+    static var version: String { UpdateChecker.currentVersion }
+
+    func stopForUpdate() {
+        server?.stop()
+        server = nil
+    }
 
     init(store: DownloadStore, settings: AppSettings) {
         self.store = store
