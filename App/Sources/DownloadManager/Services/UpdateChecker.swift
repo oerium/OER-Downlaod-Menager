@@ -131,7 +131,29 @@ final class UpdateChecker: ObservableObject {
                             }
                         }
                     }
-                    complete(foundZip, foundSha)
+                    if let foundZip {
+                        complete(foundZip, foundSha)
+                        return
+                    }
+                    // Fallback when SHA256SUMS.txt omits macOS .zip (e.g. uploaded separately)
+                    let fallbackZip = "OER.Download.Manager.\(version).zip"
+                    var comps = URLComponents()
+                    comps.scheme = "https"
+                    comps.host = "github.com"
+                    comps.path = "/\(Self.repo)/releases/download/\(rawTag)/\(fallbackZip)"
+                    guard let probeURL = comps.url else {
+                        complete(nil, nil)
+                        return
+                    }
+                    var probeReq = URLRequest(url: probeURL, timeoutInterval: 10)
+                    probeReq.httpMethod = "HEAD"
+                    URLSession.shared.dataTask(with: probeReq) { _, probeResp, _ in
+                        if let http = probeResp as? HTTPURLResponse, (200..<400).contains(http.statusCode) {
+                            complete(fallbackZip, nil)
+                        } else {
+                            complete(nil, nil)
+                        }
+                    }.resume()
                 }.resume()
             } else {
                 complete(nil, nil)
@@ -222,15 +244,27 @@ final class UpdateChecker: ObservableObject {
                     return fail(s.L("Arşiv içinde .app paketi bulunamadı.", "No .app bundle found in archive."))
                 }
 
+                // Verify app bundle code signature before replacing
+                let verify = Process()
+                verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+                verify.arguments = ["--verify", "--deep", "--strict", newApp.path]
+                try verify.run()
+                verify.waitUntilExit()
+                guard verify.terminationStatus == 0 else {
+                    return fail(s.L("Güncelleme paketi imza doğrulamasından geçemedi.", "Update bundle failed signature verification."))
+                }
+
                 let targetAppPath = Bundle.main.bundleURL.path
                 let pid = ProcessInfo.processInfo.processIdentifier
                 let scriptPath = stageDir.appendingPathComponent("apply_update.sh").path
                 let script = """
                 #!/bin/sh
                 while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
-                rm -rf "$1"
-                mv "$2" "$1"
-                xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
+                if rm -rf "$1" 2>/dev/null && mv "$2" "$1" 2>/dev/null; then
+                  xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
+                else
+                  /usr/bin/osascript -e "do shell script \"rm -rf '$1' && mv '$2' '$1' && xattr -dr com.apple.quarantine '$1' 2>/dev/null || true\" with administrator privileges" 2>/dev/null || true
+                fi
                 open "$1"
                 rm -rf "$3"
                 """

@@ -181,10 +181,23 @@ function applyLoginItemSetting() {
   } catch {}
 }
 
+function resolveUpdateRepo(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean || clean.toLowerCase() === 'okanerdagi/oer-download-manager') {
+    return DEFAULT_REPO;
+  }
+  return clean;
+}
+
 let settings = { ...defaultSettings };
 try {
   if (fs.existsSync(settingsPath)) {
     settings = { ...defaultSettings, ...JSON.parse(fs.readFileSync(settingsPath, 'utf8')) };
+    const fixedRepo = resolveUpdateRepo(settings.githubUpdateRepo);
+    if (settings.githubUpdateRepo !== fixedRepo) {
+      settings.githubUpdateRepo = fixedRepo;
+      try { fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2)); } catch {}
+    }
   }
 } catch {}
 fs.mkdirSync(settings.downloadDir, { recursive: true });
@@ -954,7 +967,16 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '  Start-Sleep -Milliseconds 300',
     '}',
     'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 700',
+    'Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'for ($k = 0; $k -lt 20; $k++) {',
+    '  try {',
+    '    $fs = [IO.File]::Open($appExe, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)',
+    '    $fs.Close()',
+    '    break',
+    '  } catch {',
+    '    Start-Sleep -Milliseconds 350',
+    '  }',
+    '}',
     '$needsAdmin = $false',
     'try {',
     '  $probe = Join-Path $installDir ".oer-write-test"',
@@ -963,12 +985,13 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '} catch {',
     '  $needsAdmin = $true',
     '}',
+    '$nsisArgs = "/S /D=$installDir"',
     'if ($needsAdmin) {',
-    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '  Start-Process -FilePath $installer -ArgumentList $nsisArgs -Verb RunAs -Wait',
     '} else {',
-    '  $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
+    '  $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -Wait -PassThru',
     '  if ($null -eq $p -or $p.ExitCode -ne 0) {',
-    '    Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '    Start-Process -FilePath $installer -ArgumentList $nsisArgs -Verb RunAs -Wait',
     '  }',
     '}',
     'Start-Sleep -Milliseconds 800',
@@ -1036,7 +1059,7 @@ function installReadyUpdateAndQuit() {
 
 async function checkForUpdates(interactive = false) {
   if (['checking', 'downloading', 'installing'].includes(updateState.status)) return updateState;
-  const repo = (settings.githubUpdateRepo || DEFAULT_REPO).trim() || DEFAULT_REPO;
+  const repo = resolveUpdateRepo(settings.githubUpdateRepo);
   const tr = settings.lang !== 'en';
   const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
 
@@ -1046,7 +1069,12 @@ async function checkForUpdates(interactive = false) {
   try {
     const latestReq = await httpRequest(`https://github.com/${repo}/releases/latest`, { method: 'HEAD', timeoutMs: 15000 });
     latestReq.res.resume();
-    const finalUrl = latestReq.finalUrl || '';
+    let finalUrl = latestReq.finalUrl || '';
+    if (!/\/releases\/tag\/([^/?#]+)/i.test(finalUrl)) {
+      const getReq = await httpRequest(['https:', '', 'github.com', ...repo.split('/'), 'releases', 'latest'].join('/'), { method: 'GET', timeoutMs: 15000 });
+      getReq.res.resume();
+      finalUrl = getReq.finalUrl || finalUrl;
+    }
     const tagMatch = finalUrl.match(/\/releases\/tag\/([^/?#]+)/i);
     if (!tagMatch) throw new Error(tr ? 'Sürüm bilgisi alınamadı.' : 'Could not read release tag.');
     const rawTag = decodeURIComponent(tagMatch[1]);
@@ -1148,7 +1176,7 @@ async function checkForUpdates(interactive = false) {
     broadcastState(true);
     return updateState;
   } catch (err) {
-    updateState = { ...updateState, status: 'idle', error: err.message || String(err) };
+    updateState = { ...updateState, status: 'error', error: err.message || String(err) };
     broadcastState(true);
     if (interactive && mainWindow && !mainWindow.isDestroyed()) {
       await dialog.showMessageBox(mainWindow, {
