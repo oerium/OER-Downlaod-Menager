@@ -373,7 +373,8 @@ enum VideoDownloader {
     }
 
     /// Inspects the actual merged MP4 file with `ffmpeg -i` so we never rely solely on yt-dlp stdout ordering.
-    static func probeMP4Compatibility(fileURL: URL, ffmpeg: String) -> (video: Bool, audio: Bool) {
+    /// Also returns total duration in seconds for live FFmpeg transcode progress reporting.
+    static func probeMP4Compatibility(fileURL: URL, ffmpeg: String) -> (video: Bool, audio: Bool, durationSec: Double) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: ffmpeg)
         p.arguments = ["-hide_banner", "-i", fileURL.path]
@@ -388,9 +389,18 @@ enum VideoDownloader {
             let text = String(data: data, encoding: .utf8) ?? ""
             var badVideo = false
             var badAudio = false
+            var durationSec: Double = 0
             for line in text.split(whereSeparator: \.isNewline) {
                 let l = line.lowercased()
-                if l.contains("stream #") && l.contains("video:") {
+                if l.contains("duration:") {
+                    if let r = l.range(of: #"duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)"#, options: .regularExpression) {
+                        let raw = String(l[r]).replacingOccurrences(of: "duration:", with: "").trimmingCharacters(in: .whitespaces)
+                        let parts = raw.split(separator: ":").compactMap { Double($0) }
+                        if parts.count == 3 {
+                            durationSec = parts[0] * 3600 + parts[1] * 60 + parts[2]
+                        }
+                    }
+                } else if l.contains("stream #") && l.contains("video:") {
                     if l.contains("video: vp9") || l.contains("video: vp8") || l.contains("video: av1") || l.contains("video: av01") {
                         badVideo = true
                     }
@@ -400,15 +410,17 @@ enum VideoDownloader {
                     }
                 }
             }
-            return (badVideo, badAudio)
+            return (badVideo, badAudio, durationSec)
         } catch {
-            return (false, false)
+            return (false, false, 0)
         }
     }
 
     static func ensureCompatibleMP4(fileURL: URL,
                                     vcodec: String,
                                     acodec: String,
+                                    onProcess: ((Process) -> Void)? = nil,
+                                    onProgress: ((Int, String) -> Void)? = nil,
                                     completion: @escaping (Bool) -> Void) {
         guard fileURL.pathExtension.lowercased() == "mp4",
               FileManager.default.fileExists(atPath: fileURL.path),
@@ -426,38 +438,67 @@ enum VideoDownloader {
                 return
             }
 
-        let tmpURL = fileURL.deletingLastPathComponent()
-            .appendingPathComponent(".oer_compat_\(UUID().uuidString.prefix(8)).mp4")
+            let tmpURL = fileURL.deletingLastPathComponent()
+                .appendingPathComponent(".oer_compat_\(UUID().uuidString.prefix(8)).mp4")
+            let totalUs = probed.durationSec > 0 ? probed.durationSec * 1_000_000.0 : 0
 
-        func runFFmpeg(_ codecArgs: [String]) -> Bool {
-            try? FileManager.default.removeItem(at: tmpURL)
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: ffmpeg)
-            p.arguments = ["-y", "-i", fileURL.path, "-map", "0:v:0?", "-map", "0:a:0?"] + codecArgs + ["-movflags", "+faststart", tmpURL.path]
-            p.environment = environment()
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            do {
-                try p.run()
-                p.waitUntilExit()
-                if p.terminationStatus == 0,
-                   let attrs = try? FileManager.default.attributesOfItem(atPath: tmpURL.path),
-                   let sz = attrs[.size] as? Int64, sz > 1024 {
-                    return true
+            func runFFmpeg(_ codecArgs: [String], label: String) -> Bool {
+                try? FileManager.default.removeItem(at: tmpURL)
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: ffmpeg)
+                p.arguments = ["-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-i", fileURL.path, "-map", "0:v:0?", "-map", "0:a:0?"] + codecArgs + ["-movflags", "+faststart", tmpURL.path]
+                p.environment = environment()
+                let outPipe = Pipe()
+                p.standardOutput = outPipe
+                p.standardError = FileHandle.nullDevice
+
+                var buf = Data()
+                var lastPct = -1
+                outPipe.fileHandleForReading.readabilityHandler = { fh in
+                    let d = fh.availableData
+                    if d.isEmpty { fh.readabilityHandler = nil; return }
+                    buf.append(d)
+                    while let nl = buf.firstIndex(of: 0x0A) {
+                        let lineData = buf[buf.startIndex..<nl]
+                        buf.removeSubrange(buf.startIndex...nl)
+                        if let line = String(data: lineData, encoding: .utf8),
+                           line.hasPrefix("out_time_us="), totalUs > 0,
+                           let us = Double(line.dropFirst("out_time_us=".count).trimmingCharacters(in: .whitespacesAndNewlines)) {
+                            let pct = max(0, min(99, Int((us / totalUs) * 100.0)))
+                            if pct != lastPct {
+                                lastPct = pct
+                                DispatchQueue.main.async { onProgress?(pct, label) }
+                            }
+                        }
+                    }
                 }
-            } catch {}
-            try? FileManager.default.removeItem(at: tmpURL)
-            return false
-        }
 
+                DispatchQueue.main.async { onProcess?(p) }
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    outPipe.fileHandleForReading.readabilityHandler = nil
+                    if p.terminationStatus == 0,
+                       let attrs = try? FileManager.default.attributesOfItem(atPath: tmpURL.path),
+                       let sz = attrs[.size] as? Int64, sz > 1024 {
+                        return true
+                    }
+                } catch {
+                    outPipe.fileHandleForReading.readabilityHandler = nil
+                }
+                try? FileManager.default.removeItem(at: tmpURL)
+                return false
+            }
+
+            let audioArgs = fix.audio ? ["-c:a", "aac", "-b:a", "192k"] : ["-c:a", "copy"]
             var ok = false
             if !fix.video && fix.audio {
-                ok = runFFmpeg(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k"])
+                ok = runFFmpeg(["-c:v", "copy"] + audioArgs, label: "AAC")
             } else {
-                // Try Apple Silicon / macOS hardware encoder first (fast 4K), fallback to libx264
-                ok = runFFmpeg(["-c:v", "h264_videotoolbox", "-q:v", "68", "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-c:a", "aac", "-b:a", "192k"])
+                // Hardware VideoToolbox encoder first (-b:v 24M works across all FFmpeg builds on Apple Silicon & Intel)
+                ok = runFFmpeg(["-c:v", "h264_videotoolbox", "-b:v", "24M", "-allow_sw", "1", "-pix_fmt", "yuv420p", "-tag:v", "avc1"] + audioArgs, label: "VideoToolbox")
                 if !ok {
-                    ok = runFFmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-c:a", "aac", "-b:a", "192k"])
+                    ok = runFFmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"] + audioArgs, label: "x264")
                 }
             }
             if ok {

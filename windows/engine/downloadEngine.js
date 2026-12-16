@@ -1430,44 +1430,73 @@ class DownloadEngine {
           let out = '';
           const p = spawn(ffmpeg, ['-hide_banner', '-i', item.filePath], { windowsHide: true, env: this.tools.getEnv() });
           p.stderr.on('data', (d) => { out += String(d); });
-          p.on('error', () => resolve({ badV: false, badA: false }));
+          p.on('error', () => resolve({ badV: false, badA: false, durationSec: 0 }));
           p.on('close', () => {
             const low = out.toLowerCase();
             const badV = /stream #.*video:\s*(vp9|vp8|av1|av01)/i.test(low);
             const badA = /stream #.*audio:\s*(opus|vorbis|flac)/i.test(low);
-            resolve({ badV, badA });
+            let durationSec = 0;
+            const dm = low.match(/duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+            if (dm) durationSec = parseInt(dm[1], 10) * 3600 + parseInt(dm[2], 10) * 60 + parseFloat(dm[3]);
+            resolve({ badV, badA, durationSec });
           });
         });
         const badV = probed.badV || (detectedVcodec && /^(vp8|vp9|vp09|av01|av1)/.test(detectedVcodec));
         const badA = probed.badA || (detectedAcodec && /(opus|vorbis|flac)/.test(detectedAcodec));
         if (badV || badA) {
-        item.stage = tr ? 'MP4 uyumluluğu dönüştürülüyor (H.264/AAC)…' : 'Converting to compatible MP4 (H.264/AAC)…';
-        item.log += `[OER] MP4 uyumluluğu (${detectedVcodec}/${detectedAcodec} -> H.264/AAC) dönüştürülüyor…\n`;
-        this.onUpdate(true);
-        const tmpOut = path.join(path.dirname(item.filePath), `.oer_compat_${crypto.randomBytes(4).toString('hex')}.mp4`);
-        const ffArgs = ['-y', '-i', item.filePath, '-map', '0:v:0?', '-map', '0:a:0?'];
-        if (!badV && badA) {
-          ffArgs.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k');
-        } else {
-          ffArgs.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-tag:v', 'avc1', '-c:a', 'aac', '-b:a', '192k');
-        }
-        ffArgs.push('-movflags', '+faststart', tmpOut);
-        const convOk = await new Promise((resolve) => {
-          const p = spawn(ffmpeg, ffArgs, { windowsHide: true, env: this.tools.getEnv() });
-          p.on('error', () => resolve(false));
-          p.on('close', (code) => resolve(code === 0 && fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 1024));
-        });
-        if (convOk) {
-          try {
-            fs.unlinkSync(item.filePath);
-            fs.renameSync(tmpOut, item.filePath);
-            item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
-          } catch {
+          item.stage = tr ? 'H.264 MP4\'e dönüştürülüyor (%0)…' : 'Converting to H.264 MP4 (0%)…';
+          item.log += `[OER] MP4 uyumluluğu (${detectedVcodec || 'vp9/av1'}/${detectedAcodec || 'aac/opus'} -> H.264/AAC) dönüştürülüyor…\n`;
+          this.onUpdate(true);
+          const tmpOut = path.join(path.dirname(item.filePath), `.oer_compat_${crypto.randomBytes(4).toString('hex')}.mp4`);
+          const audioArgs = badA ? ['-c:a', 'aac', '-b:a', '192k'] : ['-c:a', 'copy'];
+          const ffArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-i', item.filePath, '-map', '0:v:0?', '-map', '0:a:0?'];
+          if (!badV && badA) {
+            ffArgs.push('-c:v', 'copy', ...audioArgs);
+          } else {
+            ffArgs.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-tag:v', 'avc1', ...audioArgs);
+          }
+          ffArgs.push('-movflags', '+faststart', tmpOut);
+          const totalUs = probed.durationSec > 0 ? probed.durationSec * 1e6 : 0;
+          const convOk = await new Promise((resolve) => {
+            const p = spawn(ffmpeg, ffArgs, { windowsHide: true, env: this.tools.getEnv() });
+            this.activeControllers.set(item.id, { abort: () => { try { p.kill(); } catch {} }, kind: 'ffmpeg' });
+            let lastPct = -1;
+            p.stdout.on('data', (d) => {
+              if (!totalUs) return;
+              for (const l of String(d).split(/\r?\n/)) {
+                if (l.startsWith('out_time_us=')) {
+                  const us = parseFloat(l.slice('out_time_us='.length)) || 0;
+                  const pct = Math.max(0, Math.min(99, Math.floor((us / totalUs) * 100)));
+                  if (pct !== lastPct) {
+                    lastPct = pct;
+                    item.stage = tr ? `H.264 MP4'e dönüştürülüyor (%${pct})…` : `Converting to H.264 MP4 (${pct}%)…`;
+                    this.onUpdate(false);
+                  }
+                }
+              }
+            });
+            p.on('error', () => { this.activeControllers.delete(item.id); resolve(false); });
+            p.on('close', (code) => {
+              this.activeControllers.delete(item.id);
+              resolve(code === 0 && fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 1024);
+            });
+          });
+          if (item.state === 'cancelled' || item.state === 'paused') {
+            try { fs.unlinkSync(tmpOut); } catch {}
+            this._pumpQueue();
+            return;
+          }
+          if (convOk) {
+            try {
+              fs.unlinkSync(item.filePath);
+              fs.renameSync(tmpOut, item.filePath);
+              item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
+            } catch {
+              try { fs.unlinkSync(tmpOut); } catch {}
+            }
+          } else {
             try { fs.unlinkSync(tmpOut); } catch {}
           }
-        } else {
-          try { fs.unlinkSync(tmpOut); } catch {}
-        }
           item.stage = '';
         }
       }

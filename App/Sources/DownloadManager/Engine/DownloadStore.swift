@@ -919,12 +919,30 @@ final class DownloadStore: ObservableObject {
                 item.speed = 0
                 item.stage = settings.L("MP4 uyumluluğu doğrulanıyor (H.264/AAC)…", "Verifying MP4 compatibility (H.264/AAC)…")
                 items[i] = item
-                VideoDownloader.ensureCompatibleMP4(fileURL: URL(fileURLWithPath: path), vcodec: vc, acodec: ac) { ok in
-                    if ok, let idx = self.index(of: id) {
-                        self.items[idx].log += "[OER] MP4 uyumluluğu dönüştürüldü (H.264/AAC).\n"
+                VideoDownloader.ensureCompatibleMP4(
+                    fileURL: URL(fileURLWithPath: path),
+                    vcodec: vc,
+                    acodec: ac,
+                    onProcess: { [weak self] proc in
+                        self?.videoProcesses[id] = proc
+                    },
+                    onProgress: { [weak self] pct, label in
+                        guard let self, let idx = self.index(of: id), self.items[idx].state == .downloading else { return }
+                        self.items[idx].stage = self.settings.L(
+                            "H.264 MP4'e dönüştürülüyor (%\(pct) · \(label))…",
+                            "Converting to H.264 MP4 (\(pct)% · \(label))…"
+                        )
+                    },
+                    completion: { [weak self] ok in
+                        guard let self else { return }
+                        self.videoProcesses[id] = nil
+                        guard let idx = self.index(of: id), self.items[idx].state == .downloading else { return }
+                        if ok {
+                            self.items[idx].log += "[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n"
+                        }
+                        finalizeCompletion(path)
                     }
-                    finalizeCompletion(path)
-                }
+                )
                 return
             }
             finalizeCompletion(path)
