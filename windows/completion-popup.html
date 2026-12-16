@@ -216,12 +216,12 @@
     document.getElementById('closeBtn').textContent = tr ? 'Kapat' : 'Close';
     document.getElementById('openBtn').disabled = !canOpen;
 
-    document.getElementById('openBtn').addEventListener('click', () => {
-      window.oer.downloadAction(id, 'open');
+    document.getElementById('openBtn').addEventListener('click', async () => {
+      try { await window.oer.downloadAction(id, 'open'); } catch {}
       window.close();
     });
-    document.getElementById('revealBtn').addEventListener('click', () => {
-      window.oer.downloadAction(id, 'reveal');
+    document.getElementById('revealBtn').addEventListener('click', async () => {
+      try { await window.oer.downloadAction(id, 'reveal'); } catch {}
       window.close();
     });
     document.getElementById('closeBtn').addEventListener('click', () => window.close());

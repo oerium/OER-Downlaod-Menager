@@ -536,23 +536,40 @@ async function revealOrOpenPath(item, mode = 'reveal') {
         item.filePath = recovered;
         item.targetDir = path.dirname(recovered);
         item.name = path.basename(recovered);
+        broadcastState(true);
       }
     }
   }
 
-  if (primary && fs.existsSync(primary)) {
+  const openDirReliable = async (dir) => {
+    const normDir = path.normalize(dir);
     try {
-      const st = fs.statSync(primary);
+      const err = await shell.openPath(normDir);
+      if (!err) return true;
+    } catch {}
+    if (process.platform === 'win32') {
+      try {
+        const child = spawn('explorer.exe', [normDir], { detached: true, stdio: 'ignore' });
+        child.unref();
+        return true;
+      } catch {}
+    }
+    return false;
+  };
+
+  if (primary && fs.existsSync(primary)) {
+    const normPrimary = path.normalize(primary);
+    try {
+      const st = fs.statSync(normPrimary);
       if (st.isDirectory()) {
-        const err = await shell.openPath(primary);
-        if (!err) return { ok: true };
+        if (await openDirReliable(normPrimary)) return { ok: true };
       } else if (mode === 'open') {
-        const err = await shell.openPath(primary);
+        const err = await shell.openPath(normPrimary);
         if (!err) return { ok: true };
-        shell.showItemInFolder(primary);
+        shell.showItemInFolder(normPrimary);
         return { ok: true };
       } else {
-        shell.showItemInFolder(primary);
+        shell.showItemInFolder(normPrimary);
         return { ok: true };
       }
     } catch {}
@@ -565,10 +582,7 @@ async function revealOrOpenPath(item, mode = 'reveal') {
 
   for (const dir of dirFallbacks) {
     if (dir && fs.existsSync(dir)) {
-      try {
-        const err = await shell.openPath(dir);
-        if (!err) return { ok: true };
-      } catch {}
+      if (await openDirReliable(dir)) return { ok: true };
     }
   }
 
@@ -977,27 +991,21 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '    Start-Sleep -Milliseconds 350',
     '  }',
     '}',
-    '$needsAdmin = $false',
-    'try {',
-    '  $probe = Join-Path $installDir ".oer-write-test"',
-    '  [IO.File]::WriteAllText($probe, "ok")',
-    '  Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue',
-    '} catch {',
-    '  $needsAdmin = $true',
+    '$p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
+    'if ($null -eq $p -or $p.ExitCode -ne 0) {',
+    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
     '}',
-    '$nsisArgs = "/S /D=$installDir"',
-    'if ($needsAdmin) {',
-    '  Start-Process -FilePath $installer -ArgumentList $nsisArgs -Verb RunAs -Wait',
-    '} else {',
-    '  $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -Wait -PassThru',
-    '  if ($null -eq $p -or $p.ExitCode -ne 0) {',
-    '    Start-Process -FilePath $installer -ArgumentList $nsisArgs -Verb RunAs -Wait',
+    'Start-Sleep -Milliseconds 900',
+    '$localExe = Join-Path $env:LOCALAPPDATA "Programs\oer-download-manager\OER Download Manager.exe"',
+    '$launchExe = $appExe',
+    'if (Test-Path -LiteralPath $localExe) {',
+    '  if (-not (Test-Path -LiteralPath $appExe) -or ((Get-Item -LiteralPath $localExe).LastWriteTimeUtc -ge (Get-Item -LiteralPath $appExe).LastWriteTimeUtc)) {',
+    '    $launchExe = $localExe',
     '  }',
     '}',
-    'Start-Sleep -Milliseconds 800',
     'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) {',
-    '  if (Test-Path -LiteralPath $appExe) {',
-    '    Start-Process -FilePath $appExe',
+    '  if (Test-Path -LiteralPath $launchExe) {',
+    '    Start-Process -FilePath $launchExe',
     '  }',
     '}',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
