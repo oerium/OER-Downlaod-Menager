@@ -95,3 +95,45 @@ let link = directory.appendingPathComponent("link.torrent")
 try bytes.write(to: realSource)
 try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realSource)
 do { _ = try restoredStore.importTorrent(link); assertionFailure("Accepted symlink") } catch { }
+
+for bad in ["1::30","1:x:30","abc:20","1:90","-1","00:60:00","x","1234567899999999999999999"] {
+    assert(!VideoDownloader.validRange(bad, ""))
+    assert(!VideoDownloader.validRange("", bad))
+}
+for good in ["90","1.30","1:30","00:01:30"] {
+    assert(VideoDownloader.timestampToSeconds(good) == 90)
+}
+assert(!VideoDownloader.validRange("10","10"))
+assert(VideoDownloader.validRange("10","20"))
+assert(!VideoDownloader.validRange("", "0"))
+let video = directory.appendingPathComponent("Örnek [123].mp4")
+assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles: false,thumbnail: false) == nil)
+try Data("test".utf8).write(to: video)
+assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles: false,thumbnail: false) != nil)
+assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles: true,thumbnail: false) == nil)
+let subtitle = directory.appendingPathComponent("Örnek [123].tr.srt")
+try Data("test".utf8).write(to: subtitle)
+assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles: true,thumbnail: false).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } == subtitle.resolvingSymlinksInPath().path)
+assert(UpdateChecker.isNewer("1.3.13",than:"1.3.12"))
+assert(!UpdateChecker.isNewer("1.3.13",than:"1.3.13"))
+let nextBundle = directory.appendingPathComponent("nextBundle.app")
+let old = directory.appendingPathComponent("old.app")
+for dir in [nextBundle,old] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false) }
+let marker = nextBundle.appendingPathComponent("new")
+try Data("13".utf8).write(to: marker)
+assert(renamex_np(nextBundle.path,old.path,UInt32(RENAME_SWAP)) == 0)
+assert(FileManager.default.fileExists(atPath: old.appendingPathComponent("new").path))
+assert(renamex_np(nextBundle.path,old.path,UInt32(RENAME_SWAP)) == 0)
+assert(FileManager.default.fileExists(atPath: marker.path))
+print("Trim, output identity, release order, swap and rollback passed")
+if let input = ProcessInfo.processInfo.environment["OER_TEST_VIDEO"] {
+    var finished = false
+    VideoDownloader.quickConvert(inputURL: URL(fileURLWithPath: input),format: "mp4_edit",trimStart:"10",trimEnd:"20") { result in
+        print("QuickConvert",result)
+        if case .failure = result { fatalError("conversion failed") }
+        finished = true
+    }
+    let limit = Date().addingTimeInterval(30)
+    while !finished && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    assert(finished)
+}
