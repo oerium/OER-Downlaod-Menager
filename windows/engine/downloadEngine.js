@@ -183,33 +183,42 @@ function parseContentDisposition(cd) {
 }
 
 function normalizeTimestamp(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
+  const s = String(raw ?? '').trim();
   if (/^inf$/i.test(s)) return 'inf';
-  const cleaned = s.replace(/\./g, ':');
-  if (/^\d+$/.test(cleaned)) {
-    const total = parseInt(cleaned, 10);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const sec = total % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-  }
-  const parts = cleaned.split(':').map((p) => p.trim());
-  if (parts.length === 2 && parts.every((p) => /^\d+$/.test(p))) {
-    return `00:${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
-  }
-  if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
-    return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2].padStart(2, '0')}`;
-  }
-  return s;
+  const parts = s.replace(/\./g, ':').split(':');
+  if (parts.length > 3 || parts.some(p => !/^\d+$/.test(p) || Number(p) > 99999999)) return '';
+  if (parts.length > 1 && (+parts.at(-1) >= 60 || (parts.length === 3 && +parts[1] >= 60))) return '';
+  const total = parts.reduce((v,p) => v*60 + Number(p), 0);
+  return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 
 function timestampToSeconds(raw) {
   const norm = normalizeTimestamp(raw);
   if (!norm || norm === 'inf') return null;
-  const parts = norm.split(':').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return null;
-  return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return norm.split(':').reduce((v,p) => 60*v + Number(p),0);
+}
+
+function validRange(start,end) {
+  const s = String(start ?? '').trim(), e = String(end ?? '').trim();
+  const begin = timestampToSeconds(s || '0');
+  return begin !== null && (!e || /^inf$/i.test(e) || timestampToSeconds(e) > begin);
+}
+
+function verifiedOutput(raw, dir, metadata) {
+  if (!raw || raw === 'NA') return '';
+  const file = path.resolve(dir, raw);
+  const root = path.resolve(dir);
+  if (!file.startsWith(root + path.sep)) return '';
+  try {
+    const usable = f => {
+      const st = fs.lstatSync(f);
+      return st.isFile() && st.size > 0 && fs.realpathSync(f).startsWith(fs.realpathSync(root)+path.sep);
+    };
+    if (!metadata) return usable(file) ? file : '';
+    const {dir:folder,name} = path.parse(file);
+    return fs.readdirSync(folder).filter(n=>n.startsWith(name+'.') && metadata.test(n))
+      .map(n=>path.join(folder,n)).find(usable) || '';
+  } catch { return ''; }
 }
 
 function uniqueFilePath(dir, fileName) {
@@ -453,8 +462,12 @@ class ToolManager {
       const url = process.platform === 'win32'
         ? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
         : 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp';
-      await this._downloadToFile(url, dest, onProgress);
-      if (process.platform !== 'win32') fs.chmodSync(dest, 0o755);
+      const staged = dest + '.new-' + crypto.randomUUID();
+      try {
+        await this._downloadToFile(url, staged, onProgress);
+        if (process.platform !== 'win32') fs.chmodSync(staged, 0o755);
+        fs.renameSync(staged,dest);
+      } finally { try { fs.unlinkSync(staged); } catch {} }
       return dest;
     }
 
@@ -1186,18 +1199,16 @@ class DownloadEngine {
     const tStart = normalizeTimestamp(opts.trimStart);
     const tEnd = normalizeTimestamp(opts.trimEnd);
     const hasTrim = !!(tStart || tEnd);
-    if (tStart && tEnd) {
-      const sSec = timestampToSeconds(tStart);
-      const eSec = timestampToSeconds(tEnd);
-      if (sSec === null || eSec === null || sSec >= eSec) {
-        item.state = 'failed';
-        item.error = tr ? 'Başlangıç süresi bitiş süresinden küçük olmalıdır.' : 'Start time must be earlier than end time.';
-        item.stage = '';
-        this.onUpdate(true);
-        this._pumpQueue();
-        return;
-      }
+    if (!validRange(opts.trimStart, opts.trimEnd)) {
+      item.state = 'failed';
+      item.error = tr ? 'Geçersiz zaman aralığı.' : 'Invalid time range.';
+      item.stage = '';
+      this.onUpdate(true);
+      this._pumpQueue();
+      return;
     }
+    const metadata = (mode === 'thumbnail' || opts.thumbnailOnly) ? /\.(jpg|jpeg|webp|png)$/i :
+      (['srt','subtitles'].includes(mode) || opts.subtitlesOnly) ? /\.(srt|vtt|ass|ttml)$/i : null;
 
     const effectiveCookies = (Array.isArray(item.cookies) && item.cookies.length) ? item.cookies : this.getSavedCookies();
     const cookieFile = writeCookiesTxt(effectiveCookies);
@@ -1233,6 +1244,9 @@ class DownloadEngine {
         '--fragment-retries', '10',
         '-o', path.join(outDir, '%(title).140B [%(id)s].%(ext)s')
       ];
+      let reported = '';
+      item.filePath = '';
+      if (metadata) args.push('--print','before_dl:OER_FINAL_PATH:%(filename)s');
       if (forceIpv4ClearCache) {
         args.push('-4', '--rm-cache-dir');
       }
@@ -1263,7 +1277,7 @@ class DownloadEngine {
         const q = opts.quality || (opts.maxHeight ? String(opts.maxHeight) : (s.videoMaxHeight ? String(s.videoMaxHeight) : 'best'));
         const container = s.videoContainer || 'mp4';
         if (q !== 'best' && q !== '0' && /^\d+$/.test(String(q))) {
-          args.push('-f', `bv*[height<=${q}]+ba/b[height<=${q}]/bv*+ba/best`);
+          args.push('-f', `bv*[height<=${q}]+ba/b[height<=${q}]`);
         } else {
           args.push('-f', 'bv*+ba/best');
         }
@@ -1299,7 +1313,7 @@ class DownloadEngine {
           const ac = (parts[2] || '').trim().toLowerCase();
           if (vc && vc !== 'none' && vc !== 'na') detectedVcodec = vc;
           if (ac && ac !== 'none' && ac !== 'na') detectedAcodec = ac;
-          if (requestedHeight >= 1080 && actualH > 0 && actualH < 720) {
+          if (requestedHeight >= 1080 && actualH > 0 && actualH < requestedHeight) {
             item.log += `[warn] ${tr ? `İstenen kalite ${requestedHeight}p ancak sunucu ${actualH}p verdi` : `Requested ${requestedHeight}p but source only provided ${actualH}p`}\n`;
           }
           return;
@@ -1307,14 +1321,8 @@ class DownloadEngine {
 
         const finalPrintMatch = line.match(/^OER_FINAL_PATH:(.+)$/);
         if (finalPrintMatch) {
-          const exactDest = path.resolve(finalPrintMatch[1].trim().replace(/^"|"$/g, ''));
-          if (exactDest && exactDest !== 'NA') {
-            item.filePath = exactDest;
-            item.targetDir = path.dirname(exactDest);
-            item.name = path.basename(exactDest);
-            item.category = detectCategory(item.name, 'file');
-            return;
-          }
+          reported = finalPrintMatch[1].trim().replace(/^"|"$/g, '');
+          return;
         }
 
         const destMatch = line.match(/Destination:\s+(.+)$/i)
@@ -1325,7 +1333,6 @@ class DownloadEngine {
           const dest = path.resolve(destMatch[1].trim().replace(/^"|"$/g, ''));
           const isIntermediateStream = /\.f\d+\.[^.]+$/i.test(dest);
           if (!isIntermediateStream) {
-            item.filePath = dest;
             item.name = path.basename(dest);
             item.category = detectCategory(item.name, 'file');
           }
@@ -1365,7 +1372,14 @@ class DownloadEngine {
         this.onUpdate(false);
       };
 
-      proc.stdout.on('data', (d) => String(d).split(/\r?\n/).forEach(parseLine));
+      let pending = '';
+      proc.stdout.setEncoding('utf8');
+      proc.stdout.on('data', chunk => {
+        const lines = (pending+chunk).split(/[\r\n]/);
+        pending = lines.pop();
+        lines.forEach(parseLine);
+      });
+      proc.stdout.on('end', () => { if (pending) parseLine(pending); });
       proc.stderr.on('data', (d) => {
         const text = String(d);
         stderrBuf += text;
@@ -1376,7 +1390,7 @@ class DownloadEngine {
       });
       proc.on('close', (code) => {
         this.activeControllers.delete(item.id);
-        resolve({ code, stderr: stderrBuf, outDir, startedAt });
+        resolve({ code, stderr: stderrBuf, outDir, startedAt, reported });
       });
     });
 
@@ -1394,13 +1408,19 @@ class DownloadEngine {
     if (res.code !== 0 && /HTTP Error 403|403: Forbidden/i.test(res.stderr) &&
       item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying with IPv4 (-4) and cleared cache (--rm-cache-dir)…\n';
-      res = await runAttempt(false, false, true);
+      if (isYouTubeUrl(item.url) && s.autoUpdateYtDlp !== false && this.tools.binDir &&
+          path.dirname(ytdlp) === this.tools.binDir && Date.now()-fs.statSync(ytdlp).mtimeMs > 86400000) {
+        try { ytdlp = await this.tools.installTool('yt-dlp'); }
+        catch (e) { item.log += '[OER] yt-dlp update failed: '+e.message+'\n'; }
+      }
+      if (!['paused','cancelled'].includes(item.state)) res = await runAttempt(false, false, true);
     }
 
     // Trim fallback without --force-keyframes-at-cuts
     if (res.code !== 0 && hasTrim && item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying trim without --force-keyframes-at-cuts…\n';
-      res = await runAttempt(!!cookieFile, true, false);
+      const was403 = /403/.test(res.stderr);
+      res = await runAttempt(!was403 && !!cookieFile, true, was403);
     }
 
     if (cookieFile) { try { fs.unlinkSync(cookieFile); } catch {} }
@@ -1408,21 +1428,20 @@ class DownloadEngine {
     item.eta = null;
     item.stage = '';
 
+    if (['paused','cancelled'].includes(item.state)) { this._pumpQueue(); return; }
+    const failOutput = msg => {
+      item.state = 'failed';
+      item.stage = '';
+      item.error = msg;
+      this.onUpdate(true);
+      this._pumpQueue();
+    };
     if (res.code === 0) {
-      item.targetDir = res.outDir || item.targetDir;
-      if (!item.filePath || !fs.existsSync(item.filePath) || fs.statSync(item.filePath).isDirectory()) {
-        try {
-          const candidates = fs.readdirSync(item.targetDir)
-            .filter((n) => !n.startsWith('.') && !/\.(part|ytdl|tmp)$/i.test(n))
-            .map((n) => { const p = path.join(item.targetDir, n); return { p, st: fs.statSync(p) }; })
-            .filter((x) => x.st.isFile() && x.st.mtimeMs >= res.startedAt - 2000)
-            .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
-          if (candidates.length) {
-            item.filePath = candidates[0].p;
-            item.name = path.basename(candidates[0].p);
-          }
-        } catch {}
-      }
+      item.targetDir = res.outDir;
+      item.filePath = verifiedOutput(res.reported,res.outDir,metadata);
+      if (!item.filePath) return failOutput(tr ? 'Çıktı dosyası doğrulanamadı.' : 'Missing output file.');
+      item.name = path.basename(item.filePath);
+      item.category = detectCategory(item.name,'file');
 
       // Inspect merged MP4 directly with ffmpeg -i so VP9/AV1/Opus are always caught and converted to H.264 + AAC
       if (ffmpeg && item.filePath && /\.mp4$/i.test(item.filePath) && fs.existsSync(item.filePath)) {
@@ -1461,6 +1480,7 @@ class DownloadEngine {
             const p = spawn(ffmpeg, ffArgs, { windowsHide: true, env: this.tools.getEnv() });
             this.activeControllers.set(item.id, { abort: () => { try { p.kill(); } catch {} }, kind: 'ffmpeg' });
             let lastPct = -1;
+            p.stderr.resume();
             p.stdout.on('data', (d) => {
               if (!totalUs) return;
               for (const l of String(d).split(/\r?\n/)) {
@@ -1486,31 +1506,21 @@ class DownloadEngine {
             this._pumpQueue();
             return;
           }
-          if (convOk) {
-            try {
-              fs.unlinkSync(item.filePath);
-              fs.renameSync(tmpOut, item.filePath);
-              item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
-            } catch {
-              try { fs.unlinkSync(tmpOut); } catch {}
-            }
-          } else {
+          try {
+            if (!convOk) throw new Error('FFmpeg');
+            fs.renameSync(tmpOut,item.filePath);
+            item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
+          } catch (e) {
             try { fs.unlinkSync(tmpOut); } catch {}
+            return failOutput((tr ? 'Orijinal korundu. MP4 dönüşüm hatası: ' : 'Original retained. Conversion error: ')+e.message);
           }
           item.stage = '';
         }
       }
-
+      const output = fs.statSync(item.filePath,{throwIfNoEntry:false});
+      if (!output?.isFile() || !output.size) return failOutput('Missing output file');
       item.state = 'completed';
-      if (!item.filePath) item.filePath = res.outDir;
-      if (item.filePath && fs.existsSync(item.filePath) && fs.statSync(item.filePath).isFile()) {
-        const sz = fs.statSync(item.filePath).size;
-        item.total = sz;
-        item.received = sz;
-      } else {
-        item.total = item.total || 1000;
-        item.received = item.total;
-      }
+      item.total = item.received = output.size;
       this.onUpdate(true);
       this.onComplete(item);
     } else if (item.state !== 'paused' && item.state !== 'cancelled') {
@@ -1576,10 +1586,10 @@ class DownloadEngine {
       if (cookieFile) { try { fs.unlinkSync(cookieFile); } catch {} }
       item.speed = 0;
       item.stage = '';
-      if (code === 0) {
+      if (['paused','cancelled'].includes(item.state)) { this._pumpQueue(); return; }
+      if (code === 0 && count && verifiedOutput(item.filePath,outDir,null)) {
         item.state = 'completed';
-        if (!item.filePath) item.filePath = outDir;
-        item.total = item.total || 1000;
+        item.total = fs.statSync(item.filePath).size;
         item.received = item.total;
         this.onUpdate(true);
         this.onComplete(item);
@@ -1662,6 +1672,12 @@ class DownloadEngine {
 
   // ---------- Quick Convert via FFmpeg ----------
   async quickConvert(inputPath, format) {
+    this.conversions = (this.conversions || 0)+1;
+    try { return await this._convert(inputPath,format); }
+    finally { this.conversions--; }
+  }
+
+  async _convert(inputPath, format) {
     if (!inputPath || !fs.existsSync(inputPath)) {
       throw new Error('File not found');
     }
