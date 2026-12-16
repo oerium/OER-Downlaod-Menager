@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="OER Download Manager"
 BUNDLE_ID="com.okanerdagi.oer-download-manager"
-VERSION="${VERSION:-1.3.10}"
+VERSION="${VERSION:-1.3.11}"
 BUILD_DIR="$ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 ZIP_PATH="$BUILD_DIR/$APP_NAME $VERSION.zip"

@@ -1295,8 +1295,10 @@ class DownloadEngine {
         if (line.startsWith('OER_FMT:')) {
           const parts = line.slice('OER_FMT:'.length).split('|');
           const actualH = parseInt(parts[0], 10) || 0;
-          if (parts[1]) detectedVcodec = parts[1].trim().toLowerCase();
-          if (parts[2]) detectedAcodec = parts[2].trim().toLowerCase();
+          const vc = (parts[1] || '').trim().toLowerCase();
+          const ac = (parts[2] || '').trim().toLowerCase();
+          if (vc && vc !== 'none' && vc !== 'na') detectedVcodec = vc;
+          if (ac && ac !== 'none' && ac !== 'na') detectedAcodec = ac;
           if (requestedHeight >= 1080 && actualH > 0 && actualH < 720) {
             item.log += `[warn] ${tr ? `İstenen kalite ${requestedHeight}p ancak sunucu ${actualH}p verdi` : `Requested ${requestedHeight}p but source only provided ${actualH}p`}\n`;
           }
@@ -1422,10 +1424,23 @@ class DownloadEngine {
         } catch {}
       }
 
-      // Auto-convert MP4 files containing VP9/AV1/Opus into universally playable H.264 + AAC MP4
-      const badV = detectedVcodec && detectedVcodec !== 'none' && detectedVcodec !== 'na' && /^(vp8|vp9|vp09|av01|av1)/.test(detectedVcodec);
-      const badA = detectedAcodec && detectedAcodec !== 'none' && detectedAcodec !== 'na' && /(opus|vorbis|flac)/.test(detectedAcodec);
-      if (ffmpeg && item.filePath && /\.mp4$/i.test(item.filePath) && fs.existsSync(item.filePath) && (badV || badA)) {
+      // Inspect merged MP4 directly with ffmpeg -i so VP9/AV1/Opus are always caught and converted to H.264 + AAC
+      if (ffmpeg && item.filePath && /\.mp4$/i.test(item.filePath) && fs.existsSync(item.filePath)) {
+        const probed = await new Promise((resolve) => {
+          let out = '';
+          const p = spawn(ffmpeg, ['-hide_banner', '-i', item.filePath], { windowsHide: true, env: this.tools.getEnv() });
+          p.stderr.on('data', (d) => { out += String(d); });
+          p.on('error', () => resolve({ badV: false, badA: false }));
+          p.on('close', () => {
+            const low = out.toLowerCase();
+            const badV = /stream #.*video:\s*(vp9|vp8|av1|av01)/i.test(low);
+            const badA = /stream #.*audio:\s*(opus|vorbis|flac)/i.test(low);
+            resolve({ badV, badA });
+          });
+        });
+        const badV = probed.badV || (detectedVcodec && /^(vp8|vp9|vp09|av01|av1)/.test(detectedVcodec));
+        const badA = probed.badA || (detectedAcodec && /(opus|vorbis|flac)/.test(detectedAcodec));
+        if (badV || badA) {
         item.stage = tr ? 'MP4 uyumluluğu dönüştürülüyor (H.264/AAC)…' : 'Converting to compatible MP4 (H.264/AAC)…';
         item.log += `[OER] MP4 uyumluluğu (${detectedVcodec}/${detectedAcodec} -> H.264/AAC) dönüştürülüyor…\n`;
         this.onUpdate(true);
@@ -1453,7 +1468,8 @@ class DownloadEngine {
         } else {
           try { fs.unlinkSync(tmpOut); } catch {}
         }
-        item.stage = '';
+          item.stage = '';
+        }
       }
 
       item.state = 'completed';

@@ -46,6 +46,7 @@ final class DownloadStore: ObservableObject {
     private var cookielessVideos: Set<UUID> = []
     /// Video trim downloads that failed with --force-keyframes-at-cuts and are retried without it.
     private var noKeyframeTrimVideos: Set<UUID> = []
+    private var ipv4RetriedVideos: Set<UUID> = []
     /// Failed downloads waiting for the "download in the browser instead?" prompt.
     private var handOffQueue: [UUID] = []
     private var handOffPrompting = false
@@ -817,6 +818,7 @@ final class DownloadStore: ObservableObject {
         let proc = VideoDownloader.run(
             executable: exe, url: item.url, outputDir: outDir, formatArgs: settings.ytdlpFormatArguments,
             headers: item.headers, cookieFile: item.cookieFile, useCookies: useCookies,
+            forceIpv4ClearCache: ipv4RetriedVideos.contains(id),
             mediaOptions: effectiveOpts, speedLimitKBps: settings.speedLimitKBps,
             onProgress: { [weak self] p in
                 DispatchQueue.main.async {
@@ -842,7 +844,12 @@ final class DownloadStore: ObservableObject {
                         if line.hasPrefix("OERFMT|") {
                             let parts = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                             if parts.count > 4 {
-                                self?.videoCodecs[id] = (parts[3], parts[4])
+                                var cur = self?.videoCodecs[id] ?? ("", "")
+                                let vc = parts[3].trimmingCharacters(in: .whitespacesAndNewlines)
+                                let ac = parts[4].trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !vc.isEmpty && vc.lowercased() != "none" && vc.lowercased() != "na" { cur.vcodec = vc }
+                                if !ac.isEmpty && ac.lowercased() != "none" && ac.lowercased() != "na" { cur.acodec = ac }
+                                self?.videoCodecs[id] = cur
                             }
                             if parts.count > 5, let n = Double(parts[5]), n > 0 {
                                 var ph = self?.videoPhase[id] ?? (0, 0, -1)
@@ -906,22 +913,19 @@ final class DownloadStore: ObservableObject {
                 DetailWindowManager.shared.didComplete(id: id, autoClose: self.settings.autoCloseDetail)
             }
 
-            if let path, path.lowercased().hasSuffix(".mp4"),
-               let c = codecs {
-                let fix = VideoDownloader.needsMP4CompatibilityFix(vcodec: c.vcodec, acodec: c.acodec)
-                if fix.video || fix.audio {
-                    item.speed = 0
-                    item.stage = settings.L("MP4 uyumluluğu dönüştürülüyor (H.264/AAC)…", "Converting to compatible MP4 (H.264/AAC)…")
-                    item.log += "[OER] MP4 uyumluluğu (\(c.vcodec)/\(c.acodec) → H.264/AAC) dönüştürülüyor…\n"
-                    items[i] = item
-                    VideoDownloader.ensureCompatibleMP4(fileURL: URL(fileURLWithPath: path), vcodec: c.vcodec, acodec: c.acodec) { ok in
-                        if ok, let idx = self.index(of: id) {
-                            self.items[idx].log += "[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n"
-                        }
-                        finalizeCompletion(path)
+            if let path, path.lowercased().hasSuffix(".mp4"), VideoDownloader.locateFfmpeg() != nil {
+                let vc = codecs?.vcodec ?? ""
+                let ac = codecs?.acodec ?? ""
+                item.speed = 0
+                item.stage = settings.L("MP4 uyumluluğu doğrulanıyor (H.264/AAC)…", "Verifying MP4 compatibility (H.264/AAC)…")
+                items[i] = item
+                VideoDownloader.ensureCompatibleMP4(fileURL: URL(fileURLWithPath: path), vcodec: vc, acodec: ac) { ok in
+                    if ok, let idx = self.index(of: id) {
+                        self.items[idx].log += "[OER] MP4 uyumluluğu dönüştürüldü (H.264/AAC).\n"
                     }
-                    return
+                    finalizeCompletion(path)
                 }
+                return
             }
             finalizeCompletion(path)
         case .failure(let e):
@@ -942,6 +946,14 @@ final class DownloadStore: ObservableObject {
                VideoDownloader.hasCookies(itemCookies: item.cookieFile, targetHost: item.url.host) {
                 cookielessVideos.insert(id)
                 item.log += String(localized: "→ YouTube rejected the signed-in request; retrying without cookies…") + "\n"
+                items[i] = item
+                startVideo(item)
+                return
+            }
+            if !ipv4RetriedVideos.contains(id), (lowerErr.contains("http error 403") || lowerErr.contains("403: forbidden")) {
+                ipv4RetriedVideos.insert(id)
+                cookielessVideos.insert(id)
+                item.log += "→ HTTP 403: IPv4 (-4) ve önbellek temizliği (--rm-cache-dir) ile yeniden deneniyor…\n"
                 items[i] = item
                 startVideo(item)
                 return

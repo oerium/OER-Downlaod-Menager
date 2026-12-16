@@ -402,7 +402,7 @@ async function autoBootstrapTools() {
   if (ytdlpPath && settings.autoUpdateYtDlp !== false) {
     try {
       const ageDays = (Date.now() - fs.statSync(ytdlpPath).mtimeMs) / (1000 * 60 * 60 * 24);
-      if (ageDays > 7 && !missing.includes('yt-dlp')) {
+      if (ageDays > 2 && !missing.includes('yt-dlp')) {
         missing.push('yt-dlp');
       }
     } catch {}

@@ -144,6 +144,7 @@ enum VideoDownloader {
                     headers: [String: String],
                     cookieFile: String?,
                     useCookies: Bool = true,
+                    forceIpv4ClearCache: Bool = false,
                     mediaOptions: MediaDownloadOptions? = nil,
                     speedLimitKBps: Int = 0,
                     onProgress: @escaping (Progress) -> Void,
@@ -171,11 +172,15 @@ enum VideoDownloader {
             "--print", "after_move:OER_FINAL_PATH:%(filepath)s",
             "--print", "before_dl:OERFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s|%(height)s",
         ]
+        if forceIpv4ClearCache {
+            args += ["-4", "--rm-cache-dir"]
+        }
         if !hasTrim {
-            args += ["-N", "12", "--buffer-size", "16K", "--http-chunk-size", "10M"]
+            args += ["-N", Self.isYouTube(url) ? "8" : "12", "--buffer-size", "16K", "--http-chunk-size", "10M"]
         }
         let isMetaOnly = mediaOptions?.subtitlesOnly == true || mediaOptions?.thumbnailOnly == true
-        if !hasTrim, !isMetaOnly, let aria2 = TorrentDownloader.locate() {
+        // Never use aria2c for YouTube DASH/HLS streams (causes 403/throttling & corrupt remuxes)
+        if !hasTrim, !isMetaOnly, !Self.isYouTube(url), let aria2 = TorrentDownloader.locate() {
             var ariaArgs = "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1"
             if speedLimitKBps > 0 {
                 ariaArgs += " --max-overall-download-limit=\(speedLimitKBps)K"
@@ -367,6 +372,40 @@ enum VideoDownloader {
         return (badVideo, badAudio)
     }
 
+    /// Inspects the actual merged MP4 file with `ffmpeg -i` so we never rely solely on yt-dlp stdout ordering.
+    static func probeMP4Compatibility(fileURL: URL, ffmpeg: String) -> (video: Bool, audio: Bool) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: ffmpeg)
+        p.arguments = ["-hide_banner", "-i", fileURL.path]
+        p.environment = environment()
+        let errPipe = Pipe()
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = errPipe
+        do {
+            try p.run()
+            let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let text = String(data: data, encoding: .utf8) ?? ""
+            var badVideo = false
+            var badAudio = false
+            for line in text.split(whereSeparator: \.isNewline) {
+                let l = line.lowercased()
+                if l.contains("stream #") && l.contains("video:") {
+                    if l.contains("video: vp9") || l.contains("video: vp8") || l.contains("video: av1") || l.contains("video: av01") {
+                        badVideo = true
+                    }
+                } else if l.contains("stream #") && l.contains("audio:") {
+                    if l.contains("audio: opus") || l.contains("audio: vorbis") || l.contains("audio: flac") {
+                        badAudio = true
+                    }
+                }
+            }
+            return (badVideo, badAudio)
+        } catch {
+            return (false, false)
+        }
+    }
+
     static func ensureCompatibleMP4(fileURL: URL,
                                     vcodec: String,
                                     acodec: String,
@@ -377,11 +416,15 @@ enum VideoDownloader {
             completion(false)
             return
         }
-        let fix = needsMP4CompatibilityFix(vcodec: vcodec, acodec: acodec)
-        guard fix.video || fix.audio else {
-            completion(false)
-            return
-        }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let probed = probeMP4Compatibility(fileURL: fileURL, ffmpeg: ffmpeg)
+            let hint = needsMP4CompatibilityFix(vcodec: vcodec, acodec: acodec)
+            let fix = (video: probed.video || hint.video, audio: probed.audio || hint.audio)
+            guard fix.video || fix.audio else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
 
         let tmpURL = fileURL.deletingLastPathComponent()
             .appendingPathComponent(".oer_compat_\(UUID().uuidString.prefix(8)).mp4")
@@ -407,7 +450,6 @@ enum VideoDownloader {
             return false
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
             var ok = false
             if !fix.video && fix.audio {
                 ok = runFFmpeg(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k"])
