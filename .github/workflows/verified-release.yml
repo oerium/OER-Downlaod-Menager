@@ -1,0 +1,94 @@
+name: Complete release with verified local Mac build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (without v)'
+        required: true
+        default: '1.3.13'
+      windows_run:
+        description: 'Unified workflow run ID'
+        required: true
+        default: '49881748217'
+      zip_sha:
+        description: 'Verified Mac ZIP SHA-256'
+        required: true
+        default: '077068be20b0ee189b1dc58e7166190e408f407d4479d7e97d7b30cabf176fdb'
+      dmg_sha:
+        description: 'Verified Mac DMG SHA-256'
+        required: true
+        default: 'deb58c4d863d408c7faab5709ded6931bb63fa7944b5bdd887fd100376e81c51'
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      RUN_ID: ${{ inputs.windows_run }}
+      ZIP_HASH: ${{ inputs.zip_sha }}
+      DMG_HASH: ${{ inputs.dmg_sha }}
+    steps:
+      - name: Verify source, draft and Windows build
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$ZIP_HASH" =~ ^[0-9a-f]{64}$ && "$DMG_HASH" =~ ^[0-9a-f]{64}$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          jq -e --arg repo "$GH_REPO" '.head_repository.full_name==$repo and .head_branch=="main" and .path==".github/workflows/release.yml" and .event=="workflow_dispatch"' <<<"$run"
+          sha=$(jq -r .head_sha <<<"$run")
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" | jq -e 'any(.jobs[]; .name=="Windows (Setup .exe + Portable .exe)" and .conclusion=="success")'
+          gh api "repos/$GH_REPO/contents/windows/package.json?ref=$sha" --jq .content | base64 -d | jq -e --arg v "$VERSION" '.version==$v'
+          release=$(gh api "repos/$GH_REPO/releases" | jq -er --arg tag "v$VERSION" '.[]|select(.draft and (.tag_name==$tag or (.name==("OER Download Manager "+($tag|ltrimstr("v"))+" (macOS & Windows)") and (.tag_name|startswith("untagged-")))))|.id')
+          [[ "$release" =~ ^[0-9]+$ ]]
+          echo "RELEASE_ID=$release" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "Verified source commit $sha and draft $release"
+      - name: Validate both Mac files and both Windows executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir packages
+          cd packages
+          for ext in dmg zip; do
+            name="OER.Download.Manager.$VERSION.$ext"
+            id=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID/assets" | jq -er --arg n "$name" '.[]|select(.name==$n)|.id')
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$id" > "$name"
+          done
+          echo "$ZIP_HASH  OER.Download.Manager.$VERSION.zip" | sha256sum -c -
+          echo "$DMG_HASH  OER.Download.Manager.$VERSION.dmg" | sha256sum -c -
+          unzip -tq "OER.Download.Manager.$VERSION.zip"
+          digest=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -er '.artifacts[]|select(.name=="windows-release" and .expired==false)|.digest')
+          id=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -er '.artifacts[]|select(.name=="windows-release" and .expired==false)|.id')
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > ../win.zip
+          echo "${digest#sha256:}  ../win.zip" | sha256sum -c -
+          for file in "OER-Download-Manager-Setup-$VERSION.exe" "OER-Download-Manager-$VERSION-Portable.exe"; do
+            unzip -p ../win.zip "$file" > "$file"
+            file "$file" | grep -E 'PE32.*executable'
+          done
+          sha256sum *.dmg *.zip *.exe > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish only the complete verified draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" | jq -e '.draft == true'
+          for name in *.exe SHA256SUMS.txt; do
+            if ! gh api "repos/$GH_REPO/releases/$RELEASE_ID/assets" | jq -e --arg n "$name" 'any(.[]; .name==$n)' >/dev/null; then
+              gh api --method POST "https://uploads.github.com/repos/$GH_REPO/releases/$RELEASE_ID/assets?name=$name" -H "Content-Type: application/octet-stream" --input "$name" --jq .name
+            fi
+          done
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID/assets" > ../list.json
+          jq -e 'length==5' ../list.json
+          for name in *.dmg *.zip *.exe SHA256SUMS.txt; do
+            hash=$(sha256sum "$name" | cut -d' ' -f1)
+            jq -e --arg n "$name" --arg d "sha256:$hash" 'any(.[]; .name==$n and .digest==$d)' ../list.json
+          done
+          gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f tag_name="v$VERSION" -f target_commitish="$SOURCE_SHA" -F draft=false -f make_latest=true --jq .html_url
