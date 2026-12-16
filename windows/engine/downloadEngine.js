@@ -1203,7 +1203,10 @@ class DownloadEngine {
     const cookieFile = writeCookiesTxt(effectiveCookies);
     const requestedHeight = parseInt(opts.quality || opts.maxHeight || s.videoMaxHeight || '0', 10) || 0;
 
-    const runAttempt = (useCookies, noKeyframeCuts = false) => new Promise((resolve) => {
+    let detectedVcodec = '';
+    let detectedAcodec = '';
+
+    const runAttempt = (useCookies, noKeyframeCuts = false, forceIpv4ClearCache = false) => new Promise((resolve) => {
       const startedAt = Date.now();
       item.state = 'downloading';
       item.stage = tr ? 'Video bilgisi alınıyor…' : 'Fetching video info…';
@@ -1224,18 +1227,21 @@ class DownloadEngine {
         '--no-simulate',
         '--no-mtime',
         '--encoding', 'utf-8',
-        '--print', 'before_dl:OER_FMT:%(height)s',
+        '--print', 'before_dl:OER_FMT:%(height)s|%(vcodec)s|%(acodec)s',
         '--print', 'after_move:OER_FINAL_PATH:%(filepath)s',
         '--retries', '10',
         '--fragment-retries', '10',
         '-o', path.join(outDir, '%(title).140B [%(id)s].%(ext)s')
       ];
+      if (forceIpv4ClearCache) {
+        args.push('-4', '--rm-cache-dir');
+      }
       if (!hasTrim) {
         args.push('-N', String(Math.max(4, Math.min(16, Number(s.segmentCount) || 8))));
       }
 
       if (ffmpeg) args.push('--ffmpeg-location', path.dirname(ffmpeg));
-      if (deno) args.push('--js-runtimes', `deno:${deno}`);
+      if (deno) args.push('--js-runtimes', `deno:${deno}`, '--remote-components', 'ejs:github');
       if (useCookies && cookieFile) args.push('--cookies', cookieFile);
       if (Number(s.speedLimitKBps) > 0) args.push('--limit-rate', `${Number(s.speedLimitKBps)}K`);
 
@@ -1286,9 +1292,11 @@ class DownloadEngine {
         if (!line.trim()) return;
         item.log = (item.log + line + '\n').slice(-6000);
 
-        const fmtMatch = line.match(/^OER_FMT:(\d+)$/);
-        if (fmtMatch) {
-          const actualH = parseInt(fmtMatch[1], 10) || 0;
+        if (line.startsWith('OER_FMT:')) {
+          const parts = line.slice('OER_FMT:'.length).split('|');
+          const actualH = parseInt(parts[0], 10) || 0;
+          if (parts[1]) detectedVcodec = parts[1].trim().toLowerCase();
+          if (parts[2]) detectedAcodec = parts[2].trim().toLowerCase();
           if (requestedHeight >= 1080 && actualH > 0 && actualH < 720) {
             item.log += `[warn] ${tr ? `İstenen kalite ${requestedHeight}p ancak sunucu ${actualH}p verdi` : `Requested ${requestedHeight}p but source only provided ${actualH}p`}\n`;
           }
@@ -1370,20 +1378,27 @@ class DownloadEngine {
       });
     });
 
-    let res = await runAttempt(!!cookieFile, false);
+    let res = await runAttempt(!!cookieFile, false, false);
 
     // YouTube signed-in cookie fallback (same as macOS VideoDownloader.swift)
     if (res.code !== 0 && cookieFile && isYouTubeUrl(item.url) &&
       /page needs to be reloaded|sign in to confirm/i.test(res.stderr) &&
       item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying YouTube without cookies…\n';
-      res = await runAttempt(false, false);
+      res = await runAttempt(false, false, false);
+    }
+
+    // YouTube HTTP 403 fallback: clear yt-dlp cache and force IPv4
+    if (res.code !== 0 && /HTTP Error 403|403: Forbidden/i.test(res.stderr) &&
+      item.state !== 'paused' && item.state !== 'cancelled') {
+      item.log += '\n[info] Retrying with IPv4 (-4) and cleared cache (--rm-cache-dir)…\n';
+      res = await runAttempt(false, false, true);
     }
 
     // Trim fallback without --force-keyframes-at-cuts
     if (res.code !== 0 && hasTrim && item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying trim without --force-keyframes-at-cuts…\n';
-      res = await runAttempt(!!cookieFile, true);
+      res = await runAttempt(!!cookieFile, true, false);
     }
 
     if (cookieFile) { try { fs.unlinkSync(cookieFile); } catch {} }
@@ -1392,7 +1407,6 @@ class DownloadEngine {
     item.stage = '';
 
     if (res.code === 0) {
-      item.state = 'completed';
       item.targetDir = res.outDir || item.targetDir;
       if (!item.filePath || !fs.existsSync(item.filePath) || fs.statSync(item.filePath).isDirectory()) {
         try {
@@ -1407,6 +1421,42 @@ class DownloadEngine {
           }
         } catch {}
       }
+
+      // Auto-convert MP4 files containing VP9/AV1/Opus into universally playable H.264 + AAC MP4
+      const badV = detectedVcodec && detectedVcodec !== 'none' && detectedVcodec !== 'na' && /^(vp8|vp9|vp09|av01|av1)/.test(detectedVcodec);
+      const badA = detectedAcodec && detectedAcodec !== 'none' && detectedAcodec !== 'na' && /(opus|vorbis|flac)/.test(detectedAcodec);
+      if (ffmpeg && item.filePath && /\.mp4$/i.test(item.filePath) && fs.existsSync(item.filePath) && (badV || badA)) {
+        item.stage = tr ? 'MP4 uyumluluğu dönüştürülüyor (H.264/AAC)…' : 'Converting to compatible MP4 (H.264/AAC)…';
+        item.log += `[OER] MP4 uyumluluğu (${detectedVcodec}/${detectedAcodec} -> H.264/AAC) dönüştürülüyor…\n`;
+        this.onUpdate(true);
+        const tmpOut = path.join(path.dirname(item.filePath), `.oer_compat_${crypto.randomBytes(4).toString('hex')}.mp4`);
+        const ffArgs = ['-y', '-i', item.filePath, '-map', '0:v:0?', '-map', '0:a:0?'];
+        if (!badV && badA) {
+          ffArgs.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k');
+        } else {
+          ffArgs.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-tag:v', 'avc1', '-c:a', 'aac', '-b:a', '192k');
+        }
+        ffArgs.push('-movflags', '+faststart', tmpOut);
+        const convOk = await new Promise((resolve) => {
+          const p = spawn(ffmpeg, ffArgs, { windowsHide: true, env: this.tools.getEnv() });
+          p.on('error', () => resolve(false));
+          p.on('close', (code) => resolve(code === 0 && fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 1024));
+        });
+        if (convOk) {
+          try {
+            fs.unlinkSync(item.filePath);
+            fs.renameSync(tmpOut, item.filePath);
+            item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
+          } catch {
+            try { fs.unlinkSync(tmpOut); } catch {}
+          }
+        } else {
+          try { fs.unlinkSync(tmpOut); } catch {}
+        }
+        item.stage = '';
+      }
+
+      item.state = 'completed';
       if (!item.filePath) item.filePath = res.outDir;
       if (item.filePath && fs.existsSync(item.filePath) && fs.statSync(item.filePath).isFile()) {
         const sz = fs.statSync(item.filePath).size;

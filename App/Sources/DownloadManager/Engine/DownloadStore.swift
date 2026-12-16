@@ -30,6 +30,8 @@ final class DownloadStore: ObservableObject {
     private var videoProcesses: [UUID: Process] = [:]
     /// yt-dlp downloads several files (video, audio): bytes completed in earlier phases + approx total.
     private var videoPhase: [UUID: (base: Int64, lastDownloaded: Int64, approxTotal: Int64)] = [:]
+    /// Tracks reported vcodec/acodec from OERFMT so MP4 files with VP9/AV1/Opus are auto-converted for QuickLook/QuickTime.
+    private var videoCodecs: [UUID: (vcodec: String, acodec: String)] = [:]
     /// YouTube downloads waiting for the deno install prompt / install to finish.
     private var denoWaiters: [UUID] = []
     private var denoPrompting = false
@@ -839,6 +841,9 @@ final class DownloadStore: ObservableObject {
                         if let st = VideoDownloader.stage(for: line) { $0.stage = st }
                         if line.hasPrefix("OERFMT|") {
                             let parts = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                            if parts.count > 4 {
+                                self?.videoCodecs[id] = (parts[3], parts[4])
+                            }
                             if parts.count > 5, let n = Double(parts[5]), n > 0 {
                                 var ph = self?.videoPhase[id] ?? (0, 0, -1)
                                 ph.approxTotal = Int64(n)
@@ -872,28 +877,53 @@ final class DownloadStore: ObservableObject {
     private func handleVideoFinish(id: UUID, _ result: Result<String?, Error>) {
         videoProcesses[id] = nil
         videoPhase[id] = nil
+        let codecs = videoCodecs.removeValue(forKey: id)
         guard let i = index(of: id) else { return }
         var item = items[i]
         guard item.state == .downloading else { return }   // kullanıcı duraklattı/iptal etti
         switch result {
         case .success(let path):
-            item.state = .completed
-            item.completedAt = Date()
-            item.speed = 0
-            if let path {
-                item.finalPath = path
-                item.fileName = URL(fileURLWithPath: path).lastPathComponent
-                Self.applyQuarantine(to: URL(fileURLWithPath: path), source: item.url)
-                if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int64 {
-                    item.totalBytes = size
-                    item.receivedBytes = size
+            let finalizeCompletion: (String?) -> Void = { [weak self] finalFilePath in
+                guard let self, let idx = self.index(of: id) else { return }
+                var done = self.items[idx]
+                done.state = .completed
+                done.completedAt = Date()
+                done.speed = 0
+                done.stage = ""
+                if let finalFilePath {
+                    done.finalPath = finalFilePath
+                    done.fileName = URL(fileURLWithPath: finalFilePath).lastPathComponent
+                    Self.applyQuarantine(to: URL(fileURLWithPath: finalFilePath), source: done.url)
+                    if let size = (try? FileManager.default.attributesOfItem(atPath: finalFilePath))?[.size] as? Int64 {
+                        done.totalBytes = size
+                        done.receivedBytes = size
+                    }
+                } else if done.totalBytes > 0 {
+                    done.receivedBytes = done.totalBytes
                 }
-            } else if item.totalBytes > 0 {
-                item.receivedBytes = item.totalBytes
+                self.items[idx] = done
+                self.notifyCompleted(done)
+                DetailWindowManager.shared.didComplete(id: id, autoClose: self.settings.autoCloseDetail)
             }
-            items[i] = item
-            notifyCompleted(item)
-            DetailWindowManager.shared.didComplete(id: id, autoClose: settings.autoCloseDetail)
+
+            if let path, path.lowercased().hasSuffix(".mp4"),
+               let c = codecs {
+                let fix = VideoDownloader.needsMP4CompatibilityFix(vcodec: c.vcodec, acodec: c.acodec)
+                if fix.video || fix.audio {
+                    item.speed = 0
+                    item.stage = settings.L("MP4 uyumluluğu dönüştürülüyor (H.264/AAC)…", "Converting to compatible MP4 (H.264/AAC)…")
+                    item.log += "[OER] MP4 uyumluluğu (\(c.vcodec)/\(c.acodec) → H.264/AAC) dönüştürülüyor…\n"
+                    items[i] = item
+                    VideoDownloader.ensureCompatibleMP4(fileURL: URL(fileURLWithPath: path), vcodec: c.vcodec, acodec: c.acodec) { ok in
+                        if ok, let idx = self.index(of: id) {
+                            self.items[idx].log += "[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n"
+                        }
+                        finalizeCompletion(path)
+                    }
+                    return
+                }
+            }
+            finalizeCompletion(path)
         case .failure(let e):
             let lowerErr = e.localizedDescription.lowercased()
             // Instagram fotoğraf/albüm bağlantısı yanlışlıkla yt-dlp'ye düşerse otomatik olarak gallery-dl'ye yönlendir

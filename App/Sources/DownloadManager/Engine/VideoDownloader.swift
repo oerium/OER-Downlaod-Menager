@@ -235,7 +235,7 @@ enum VideoDownloader {
         if let ua = headers["User-Agent"], !ua.isEmpty { args += ["--user-agent", ua] }
         if let ref = headers["Referer"], !ref.isEmpty { args += ["--referer", ref] }
         if useCookies, let cf = mergedCookieFile(itemCookies: cookieFile, targetHost: url.host) { args += ["--cookies", cf] }
-        if let deno = locateDeno() { args += ["--js-runtimes", "deno:" + deno] }
+        if let deno = locateDeno() { args += ["--js-runtimes", "deno:" + deno, "--remote-components", "ejs:github"] }
         args.append(url.absoluteString)
         p.arguments = args
         p.environment = environment()
@@ -355,6 +355,79 @@ enum VideoDownloader {
         let parts = norm.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    }
+
+    /// Checks if an MP4 file contains QuickLook/QuickTime-incompatible codecs (VP9/AV1/Opus)
+    /// and automatically remuxes/transcodes it in-place to H.264 + AAC (using Apple VideoToolbox hardware encoder first).
+    static func needsMP4CompatibilityFix(vcodec: String, acodec: String) -> (video: Bool, audio: Bool) {
+        let v = vcodec.lowercased()
+        let a = acodec.lowercased()
+        let badVideo = !v.isEmpty && v != "none" && v != "na" && (v.hasPrefix("vp9") || v.hasPrefix("vp09") || v.hasPrefix("av01") || v == "av1" || v.hasPrefix("vp8"))
+        let badAudio = !a.isEmpty && a != "none" && a != "na" && (a.contains("opus") || a.contains("vorbis") || a.contains("flac"))
+        return (badVideo, badAudio)
+    }
+
+    static func ensureCompatibleMP4(fileURL: URL,
+                                    vcodec: String,
+                                    acodec: String,
+                                    completion: @escaping (Bool) -> Void) {
+        guard fileURL.pathExtension.lowercased() == "mp4",
+              FileManager.default.fileExists(atPath: fileURL.path),
+              let ffmpeg = locateFfmpeg() else {
+            completion(false)
+            return
+        }
+        let fix = needsMP4CompatibilityFix(vcodec: vcodec, acodec: acodec)
+        guard fix.video || fix.audio else {
+            completion(false)
+            return
+        }
+
+        let tmpURL = fileURL.deletingLastPathComponent()
+            .appendingPathComponent(".oer_compat_\(UUID().uuidString.prefix(8)).mp4")
+
+        func runFFmpeg(_ codecArgs: [String]) -> Bool {
+            try? FileManager.default.removeItem(at: tmpURL)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: ffmpeg)
+            p.arguments = ["-y", "-i", fileURL.path, "-map", "0:v:0?", "-map", "0:a:0?"] + codecArgs + ["-movflags", "+faststart", tmpURL.path]
+            p.environment = environment()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do {
+                try p.run()
+                p.waitUntilExit()
+                if p.terminationStatus == 0,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: tmpURL.path),
+                   let sz = attrs[.size] as? Int64, sz > 1024 {
+                    return true
+                }
+            } catch {}
+            try? FileManager.default.removeItem(at: tmpURL)
+            return false
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var ok = false
+            if !fix.video && fix.audio {
+                ok = runFFmpeg(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k"])
+            } else {
+                // Try Apple Silicon / macOS hardware encoder first (fast 4K), fallback to libx264
+                ok = runFFmpeg(["-c:v", "h264_videotoolbox", "-q:v", "68", "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-c:a", "aac", "-b:a", "192k"])
+                if !ok {
+                    ok = runFFmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-c:a", "aac", "-b:a", "192k"])
+                }
+            }
+            if ok {
+                do {
+                    _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tmpURL)
+                } catch {
+                    try? FileManager.default.removeItem(at: fileURL)
+                    try? FileManager.default.moveItem(at: tmpURL, to: fileURL)
+                }
+            }
+            DispatchQueue.main.async { completion(ok) }
+        }
     }
 
     /// One-click FFmpeg quick converter for already downloaded media files (mp3, wav, m4a, mp4_edit).
