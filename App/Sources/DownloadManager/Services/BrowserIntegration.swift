@@ -74,8 +74,12 @@ enum BrowserIntegration {
         let fm = FileManager.default
         let dest = pluginFolder(for: kind)
         try fm.createDirectory(at: pluginsRoot, withIntermediateDirectories: true)
-        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-        try fm.copyItem(at: bundledExtensionFolder, to: dest)
+        let staged = pluginsRoot.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: staged) }
+        try fm.copyItem(at: bundledExtensionFolder, to: staged)
+        guard let version = manifestVersion(in: staged), version == bundledExtensionVersion else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         let readme = """
         OER Download Manager — \(kind.name) extension
 
@@ -85,7 +89,10 @@ enum BrowserIntegration {
 
         Do not move or delete this folder while the extension is installed.
         """
-        try? readme.write(to: dest.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
+        try? readme.write(to: staged.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
+        if fm.fileExists(atPath: dest.path) {
+            guard renamex_np(staged.path, dest.path, UInt32(RENAME_SWAP)) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        } else { try fm.moveItem(at: staged, to: dest) }
         return dest
     }
 
@@ -114,7 +121,7 @@ enum BrowserIntegration {
     /// when the app reports a different one (older ones need the reload icon once). Runs at launch, off the main thread.
     static func refreshOutdatedPluginFolders() {
         for kind in Kind.allCases where kind.isChromium && filesPrepared(for: kind) && !filesUpToDate(for: kind) {
-            try? prepareFiles(for: kind)
+            do { _ = try prepareFiles(for: kind) } catch { NSLog("Extension update failed: %@", error.localizedDescription) }
         }
     }
 

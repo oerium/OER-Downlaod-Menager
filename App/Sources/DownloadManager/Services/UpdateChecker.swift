@@ -76,7 +76,7 @@ final class UpdateChecker: ObservableObject {
             guard let finalURL = resp?.url,
                   finalURL.path.contains("/releases/tag/"),
                   let rawTag = finalURL.path.components(separatedBy: "/releases/tag/").last?.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
-                  !rawTag.isEmpty else {
+                  rawTag.range(of: #"^v?[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else {
                 DispatchQueue.main.async {
                     self.checking = false
                     self.lastError = AppSettings.shared.L("Sürüm bilgisi alınamadı.", "Could not read release info.")
@@ -99,14 +99,10 @@ final class UpdateChecker: ObservableObject {
                     let rel = Release(version: version, tag: rawTag, page: finalURL, zipURL: zipURL, zipName: zipName, zipSHA256: zipSha)
                     if Self.isNewer(version, than: Self.currentVersion) {
                         let skipped = UserDefaults.standard.string(forKey: "skippedVersion")
-                        let hasActiveDownloads = (self.store?.activeCount ?? 0) > 0
-                        if !hasActiveDownloads, let zipURL = rel.zipURL, skipped != version {
-                            // 0-click silent auto-update when no active download is running
-                            self.performInPlaceUpdate(zipURL: zipURL, expectedSHA256: rel.zipSHA256, fallbackPage: rel.page, interactive: interactive)
-                        } else if interactive || skipped != version {
-                            // Active download in progress -> ask for confirmation
-                            self.showUpdate(rel)
-                        }
+                        if interactive { self.showUpdate(rel) }
+                        else if self.settings?.checkForUpdates == true, skipped != version, let url = rel.zipURL {
+                            self.performInPlaceUpdate(zipURL: url, expectedSHA256: rel.zipSHA256, fallbackPage: rel.page)
+                        } else if rel.zipURL == nil { self.lastError = "Missing verified macOS release" }
                     } else if interactive {
                         self.showNoUpdate(error: nil)
                     }
@@ -123,7 +119,8 @@ final class UpdateChecker: ObservableObject {
                             let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                             if parts.count == 2 {
                                 let fname = parts[1].replacingOccurrences(of: "*", with: "")
-                                if fname.lowercased().hasSuffix(".zip") {
+                                if fname.replacingOccurrences(of: " ", with: ".") == "OER.Download.Manager.\(version).zip",
+                                   parts[0].count == 64, parts[0].allSatisfy({ $0.isHexDigit }) {
                                     foundSha = parts[0]
                                     foundZip = fname
                                     break
@@ -135,25 +132,7 @@ final class UpdateChecker: ObservableObject {
                         complete(foundZip, foundSha)
                         return
                     }
-                    // Fallback when SHA256SUMS.txt omits macOS .zip (e.g. uploaded separately)
-                    let fallbackZip = "OER.Download.Manager.\(version).zip"
-                    var comps = URLComponents()
-                    comps.scheme = "https"
-                    comps.host = "github.com"
-                    comps.path = "/\(Self.repo)/releases/download/\(rawTag)/\(fallbackZip)"
-                    guard let probeURL = comps.url else {
-                        complete(nil, nil)
-                        return
-                    }
-                    var probeReq = URLRequest(url: probeURL, timeoutInterval: 10)
-                    probeReq.httpMethod = "HEAD"
-                    URLSession.shared.dataTask(with: probeReq) { _, probeResp, _ in
-                        if let http = probeResp as? HTTPURLResponse, (200..<400).contains(http.statusCode) {
-                            complete(fallbackZip, nil)
-                        } else {
-                            complete(nil, nil)
-                        }
-                    }.resume()
+                    complete(nil, nil)
                 }.resume()
             } else {
                 complete(nil, nil)
@@ -198,7 +177,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func performInPlaceUpdate(zipURL: URL, expectedSHA256: String?, fallbackPage: URL, interactive: Bool = false) {
-        guard !installing else { return }
+        guard !installing, let expectedSHA256 else { return }
         installing = true
         let s = AppSettings.shared
 
@@ -220,7 +199,7 @@ final class UpdateChecker: ObservableObject {
             guard let tmpZip, let data = try? Data(contentsOf: tmpZip) else {
                 return fail(s.L("Güncelleme dosyası okunamadı.", "Could not read update archive."))
             }
-            if let expected = expectedSHA256 {
+            do { let expected = expectedSHA256
                 let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 if actual.lowercased() != expected.lowercased() {
                     return fail(s.L("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle güncelleme iptal edildi.", "SHA-256 verification failed! Update aborted."))
@@ -230,6 +209,8 @@ final class UpdateChecker: ObservableObject {
             let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("oer-dm-upd-\(UUID().uuidString)")
             do {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                var queued = false
+                defer { if !queued { try? FileManager.default.removeItem(at: stageDir) } }
                 let ditto = Process()
                 ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
                 ditto.arguments = ["-x", "-k", tmpZip.path, stageDir.path]
@@ -254,37 +235,71 @@ final class UpdateChecker: ObservableObject {
                     return fail(s.L("Güncelleme paketi imza doğrulamasından geçemedi.", "Update bundle failed signature verification."))
                 }
 
-                let targetAppPath = Bundle.main.bundleURL.path
-                let pid = ProcessInfo.processInfo.processIdentifier
-                let scriptPath = stageDir.appendingPathComponent("apply_update.sh").path
-                let script = """
-                #!/bin/sh
-                while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
-                if rm -rf "$1" 2>/dev/null && mv "$2" "$1" 2>/dev/null; then
-                  xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
-                else
-                  /usr/bin/osascript -e "do shell script \"rm -rf '$1' && mv '$2' '$1' && xattr -dr com.apple.quarantine '$1' 2>/dev/null || true\" with administrator privileges" 2>/dev/null || true
-                fi
-                open "$1"
-                rm -rf "$3"
-                """
-                try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
-                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
-
-                let runner = Process()
-                runner.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
-                runner.arguments = ["/bin/sh", scriptPath, targetAppPath, newApp.path, stageDir.path]
-                runner.standardOutput = FileHandle.nullDevice
-                runner.standardError = FileHandle.nullDevice
-                try runner.run()
-
+                guard let bundle = Bundle(url: newApp), bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+                      let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                      zipURL.lastPathComponent == "OER.Download.Manager.\(version).zip",
+                      Self.isNewer(version, than: Self.currentVersion) else { return fail("Invalid update identity") }
+                queued = true
                 DispatchQueue.main.async {
-                    NSApp.terminate(nil)
+                    self.applyWhenIdle(newApp, stage: stageDir, interactive: interactive)
                 }
             } catch {
                 fail(error.localizedDescription)
             }
         }.resume()
+    }
+
+    private func applyWhenIdle(_ staged: URL, stage: URL, interactive: Bool) {
+        let fm = FileManager.default
+        if !interactive && settings?.checkForUpdates != true {
+            installing = false
+            try? fm.removeItem(at: stage)
+            return
+        }
+        if store?.items.contains(where: { $0.state.isActive || $0.state == .queued }) != false ||
+            ToolInstaller.shared.busy || VideoDownloader.activeConversions > 0 ||
+            (!interactive && (NSApp.isActive || NSApp.modalWindow != nil)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                self.applyWhenIdle(staged, stage: stage, interactive: interactive)
+            }
+            return
+        }
+        do { try store?.flushForUpdate() }
+        catch {
+            lastError = error.localizedDescription
+            installing = false
+            try? fm.removeItem(at: stage)
+            return
+        }
+        let current = Bundle.main.bundleURL
+        // Atomic exchange on the same volume. No deletion or privilege escalation.
+        guard renamex_np(staged.path, current.path, UInt32(RENAME_SWAP)) == 0 else {
+            lastError = "Uygulama değiştirilemedi. Yazma iznini ve disk konumunu kontrol edin."
+            installing = false
+            try? fm.removeItem(at: stage)
+            if interactive { showNoUpdate(error: lastError) }
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.activates = interactive
+        if !interactive { config.arguments = ["--oer-updated"] }
+        AppCore.shared.server.stopForUpdate()
+        NSWorkspace.shared.openApplication(at: current, configuration: config) { app, error in
+            DispatchQueue.main.async {
+                if app != nil && error == nil {
+                    try? fm.removeItem(at: stage)
+                    NSApp.terminate(nil)
+                } else {
+                    if renamex_np(staged.path, current.path, UInt32(RENAME_SWAP)) == 0 {
+                        try? fm.removeItem(at: stage)
+                    }
+                    AppCore.shared.server.start()
+                    self.lastError = error?.localizedDescription ?? "Update launch failed"
+                    self.installing = false
+                }
+            }
+        }
     }
 
     private func showNoUpdate(error: String?) {

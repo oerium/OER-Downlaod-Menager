@@ -17,7 +17,9 @@ final class AppPresence {
     var openMainWindowHandler: (() -> Void)?
 
     /// Whether this launch should leave the main window closed (first launch always shows it for onboarding).
-    var startsHidden: Bool { settings.startInMenuBar && settings.onboardingDone }
+    var startsHidden: Bool {
+        (settings.startInMenuBar || ProcessInfo.processInfo.arguments.contains("--oer-updated")) && settings.onboardingDone
+    }
 
     /// Called from `applicationWillFinishLaunching`, before any window exists.
     func prepareLaunch() {
