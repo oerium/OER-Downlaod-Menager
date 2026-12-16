@@ -69,6 +69,21 @@ enum VideoDownloader {
         let extra = [ToolInstaller.binDirectory.path, helpersDirectory.path, "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
         env["PATH"] = (extra + [env["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
         env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        // Bundled/static macOS ffmpeg (OpenSSL) needs SSL_CERT_FILE to verify HTTPS URLs during --download-sections (trim)
+        if env["SSL_CERT_FILE"] == nil {
+            let caCandidates = [
+                "/etc/ssl/cert.pem",
+                "/opt/homebrew/etc/ca-certificates/cert.pem",
+                "/opt/homebrew/etc/openssl@3/cert.pem",
+                "/usr/local/etc/openssl@3/cert.pem",
+            ]
+            if let ca = caCandidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+                env["SSL_CERT_FILE"] = ca
+                if env["REQUESTS_CA_BUNDLE"] == nil { env["REQUESTS_CA_BUNDLE"] = ca }
+                if env["CURL_CA_BUNDLE"] == nil { env["CURL_CA_BUNDLE"] = ca }
+            }
+        }
         return env
     }
 

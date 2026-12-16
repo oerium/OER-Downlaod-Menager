@@ -1053,6 +1053,8 @@ final class DownloadStore: ObservableObject {
         guard let i = index(of: id), [.paused, .failed, .cancelled].contains(items[i].state) else { return }
         update(id) { $0.state = .queued; $0.errorMessage = nil; $0.lastHTTPStatus = nil }
         cookielessVideos.remove(id)
+        noKeyframeTrimVideos.remove(id)
+        ipv4RetriedVideos.remove(id)
         pumpQueue()
     }
 
