@@ -203,6 +203,7 @@ enum VideoDownloader {
             args += ["--downloader", aria2, "--downloader-args", ariaArgs]
         }
 
+        if isMetaOnly { args += ["--print", "before_dl:OER_FINAL_PATH:%(filename)s"] }
         if isPlaylist, let itemsSel = mediaOptions?.playlistItems, !itemsSel.trimmingCharacters(in: .whitespaces).isEmpty {
             args += ["--playlist-items", itemsSel.trimmingCharacters(in: .whitespaces)]
         }
@@ -224,7 +225,7 @@ enum VideoDownloader {
             args += ["-f", "ba/b", "-x", "--audio-format", audioFmt, "--audio-quality", "0"]
         } else if let maxH = mediaOptions?.maxHeight, maxH > 0 {
             let h = "[height<=\(maxH)]"
-            args += ["-f", "bv*\(h)+ba/b\(h)/bv*+ba/b",
+            args += ["-f", "bv*\(h)+ba/b\(h)",
                      "-S", "res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a",
                      "--merge-output-format", "mp4"]
         } else {
@@ -291,9 +292,6 @@ enum VideoDownloader {
                 }
                 return
             }
-            if line.hasPrefix("/") && FileManager.default.fileExists(atPath: line) {
-                lock.lock(); finalPath = line.precomposedStringWithCanonicalMapping; lock.unlock()
-            }
             if isError && line.hasPrefix("ERROR") {
                 lock.lock(); lastError = line; lock.unlock()
             }
@@ -335,7 +333,12 @@ enum VideoDownloader {
             let errText = lastError
             lock.unlock()
             if proc.terminationStatus == 0 {
-                onFinish(.success(path))
+                guard let path, let output = verifiedOutput(path, directory: outputDir,
+                    subtitles: mediaOptions?.subtitlesOnly == true, thumbnail: mediaOptions?.thumbnailOnly == true) else {
+                    onFinish(.failure(DownloadFailure(message: "Çıktı dosyası doğrulanamadı / Missing output file")))
+                    return
+                }
+                onFinish(.success(output))
             } else {
                 onFinish(.failure(DownloadFailure(message: errText ?? String(localized: "yt-dlp exited with code \(proc.terminationStatus)"))))
             }
@@ -349,32 +352,49 @@ enum VideoDownloader {
         return p
     }
 
+    static func verifiedOutput(_ path: String, directory: URL, subtitles: Bool, thumbnail: Bool) -> String? {
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let file = URL(fileURLWithPath: path, relativeTo: directory).standardizedFileURL
+        func usable(_ url: URL) -> Bool {
+            guard url.resolvingSymlinksInPath().path.hasPrefix(root),
+                  let info = try? url.resourceValues(forKeys: [.isRegularFileKey,.fileSizeKey]),
+                  info.isRegularFile == true, (info.fileSize ?? 0) > 0 else { return false }
+            return true
+        }
+        if !subtitles && !thumbnail { return usable(file) ? file.path : nil }
+        let stem = file.deletingPathExtension().lastPathComponent + "."
+        let types = subtitles ? ["vtt","srt","ass","ttml"] : ["jpg","jpeg","webp","png"]
+        let files = try? FileManager.default.contentsOfDirectory(at: file.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+        return files?.first { $0.lastPathComponent.hasPrefix(stem) && types.contains($0.pathExtension.lowercased()) && usable($0) }?.path
+    }
+
     /// Normalizes flexible user timestamps ("90", "1:30", "1.30", "01:30", "00:01:30") into HH:MM:SS.
     static func normalizeTimestamp(_ raw: String) -> String {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return "" }
         if s.lowercased() == "inf" { return "inf" }
-        let normalized = s.replacingOccurrences(of: ".", with: ":")
-        let parts = normalized.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        if parts.count == 1, let total = parts.first, total >= 0 {
-            let h = total / 3600
-            let m = (total % 3600) / 60
-            let sec = total % 60
-            return String(format: "%02d:%02d:%02d", h, m, sec)
-        } else if parts.count == 2 {
-            return String(format: "00:%02d:%02d", max(0, parts[0]), max(0, parts[1]))
-        } else if parts.count == 3 {
-            return String(format: "%02d:%02d:%02d", max(0, parts[0]), max(0, parts[1]), max(0, parts[2]))
-        }
-        return s
+        let fields = s.replacingOccurrences(of: ".", with: ":").components(separatedBy: ":")
+        let n = fields.compactMap { Int($0) }
+        guard (1...3).contains(fields.count), fields.count == n.count,
+              fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              n.allSatisfy({ $0 >= 0 && $0 <= 99999999 }),
+              fields.count == 1 || (n.last! < 60 && (fields.count < 3 || n[1] < 60)) else { return "" }
+        let total = n.reduce(0) { $0 * 60 + $1 }
+        return String(format: "%02lld:%02lld:%02lld", total / 3600, total / 60 % 60, total % 60)
     }
 
     static func timestampToSeconds(_ raw: String) -> Int? {
-        let norm = normalizeTimestamp(raw)
-        guard !norm.isEmpty, norm != "inf" else { return nil }
-        let parts = norm.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        let fields = normalizeTimestamp(raw).split(separator: ":").compactMap { Int($0) }
+        return fields.count == 3 ? fields.reduce(0) { $0 * 60 + $1 } : nil
+    }
+
+    static func validRange(_ start: String, _ end: String) -> Bool {
+        let s = start.trimmingCharacters(in: .whitespacesAndNewlines)
+        let e = end.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let begin = timestampToSeconds(s.isEmpty ? "0" : s) else { return false }
+        if e.isEmpty || e.lowercased() == "inf" { return true }
+        guard let finish = timestampToSeconds(e) else { return false }
+        return begin < finish
     }
 
     /// Checks if an MP4 file contains QuickLook/QuickTime-incompatible codecs (VP9/AV1/Opus)
@@ -436,7 +456,7 @@ enum VideoDownloader {
                                     acodec: String,
                                     onProcess: ((Process) -> Void)? = nil,
                                     onProgress: ((Int, String) -> Void)? = nil,
-                                    completion: @escaping (Bool) -> Void) {
+                                    completion: @escaping (Bool?) -> Void) {
         guard fileURL.pathExtension.lowercased() == "mp4",
               FileManager.default.fileExists(atPath: fileURL.path),
               let ffmpeg = locateFfmpeg() else {
@@ -516,19 +536,15 @@ enum VideoDownloader {
                     ok = runFFmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"] + audioArgs, label: "x264")
                 }
             }
-            if ok {
-                do {
-                    _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tmpURL)
-                } catch {
-                    try? FileManager.default.removeItem(at: fileURL)
-                    try? FileManager.default.moveItem(at: tmpURL, to: fileURL)
-                }
-            }
-            DispatchQueue.main.async { completion(ok) }
+            // Both paths are siblings. POSIX rename leaves the original intact on failure.
+            let replaced = ok && Darwin.rename(tmpURL.path, fileURL.path) == 0
+            if !replaced { try? FileManager.default.removeItem(at: tmpURL) }
+            DispatchQueue.main.async { completion(replaced ? true : nil) }
         }
     }
 
     /// One-click FFmpeg quick converter for already downloaded media files (mp3, wav, m4a, mp4_edit).
+    private(set) static var activeConversions = 0
     static func quickConvert(inputURL: URL,
                              format: String,
                              trimStart: String = "",
@@ -575,10 +591,18 @@ enum VideoDownloader {
         let ne = normalizeTimestamp(trimEnd)
         if !ns.isEmpty { args += ["-ss", ns] }
         args += ["-i", inputURL.path]
-        if !ne.isEmpty { args += ["-to", ne] }
+        guard validRange(trimStart, trimEnd) else {
+            completion(.failure(DownloadFailure(message: "Geçersiz zaman aralığı / Invalid time range")))
+            return
+        }
+        if let end = timestampToSeconds(ne) {
+            args += ["-t", String(end - (timestampToSeconds(ns) ?? 0))]
+        }
         args += outArgs + [outputURL.path]
+        activeConversions += 1
 
         DispatchQueue.global(qos: .userInitiated).async {
+            defer { DispatchQueue.main.async { activeConversions -= 1 } }
             let p = Process()
             p.executableURL = URL(fileURLWithPath: ffmpeg)
             p.arguments = args
@@ -587,11 +611,12 @@ enum VideoDownloader {
             p.standardError = errPipe
             do {
                 try p.run()
+                let diagnostics = errPipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 if p.terminationStatus == 0 {
                     DispatchQueue.main.async { completion(.success(outputURL)) }
                 } else {
-                    let errStr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    let errStr = String(data: diagnostics, encoding: .utf8) ?? ""
                     let last = errStr.split(separator: "\n").last.map(String.init) ?? "FFmpeg exit \(p.terminationStatus)"
                     DispatchQueue.main.async { completion(.failure(DownloadFailure(message: last))) }
                 }

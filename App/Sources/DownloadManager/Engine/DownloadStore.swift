@@ -755,6 +755,11 @@ final class DownloadStore: ObservableObject {
 
     private func startVideo(_ item: DownloadItem) {
         let id = item.id
+        guard VideoDownloader.validRange(item.mediaOptions?.trimStart ?? "", item.mediaOptions?.trimEnd ?? "") else {
+            update(id) { $0.state = .failed; $0.errorMessage = "Geçersiz zaman aralığı / Invalid time range" }
+            pumpQueue()
+            return
+        }
         let tools = ToolInstaller.shared
         if tools.shouldHoldVideoDownloads {
             let updating = tools.ytDlpUpdatePending || tools.busy
@@ -859,7 +864,7 @@ final class DownloadStore: ObservableObject {
                             }
                             let actualH = parts.count > 8 ? (Int(parts[8]) ?? 0) : 0
                             let requestedH = $0.mediaOptions?.maxHeight ?? self?.settings.videoMaxHeight ?? 0
-                            if requestedH >= 1080 && actualH > 0 && actualH < 720 {
+                            if requestedH >= 1080 && actualH > 0 && actualH < requestedH {
                                 $0.log += "⚠ İstenen kalite (\(requestedH)p) yerine \(actualH)p akış seçildi (FFmpeg/Deno veya oturum kısıtı olabilir).\n"
                             }
                         }
@@ -937,6 +942,15 @@ final class DownloadStore: ObservableObject {
                         guard let self else { return }
                         self.videoProcesses[id] = nil
                         guard let idx = self.index(of: id), self.items[idx].state == .downloading else { return }
+                        guard let ok else {
+                            self.items[idx].state = .failed
+                            self.items[idx].finalPath = path
+                            self.items[idx].errorMessage = "MP4 dönüşümü başarısız. Orijinal korundu. / Original retained."
+                            self.items[idx].stage = ""
+                            self.scheduleSave()
+                            self.pumpQueue()
+                            return
+                        }
                         if ok {
                             self.items[idx].log += "[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n"
                         }
@@ -969,6 +983,7 @@ final class DownloadStore: ObservableObject {
                 return
             }
             if !ipv4RetriedVideos.contains(id), (lowerErr.contains("http error 403") || lowerErr.contains("403: forbidden")) {
+                if VideoDownloader.isYouTube(item.url) { ToolInstaller.shared.checkLatestYtDlp() }
                 ipv4RetriedVideos.insert(id)
                 cookielessVideos.insert(id)
                 item.log += "→ HTTP 403: IPv4 (-4) ve önbellek temizliği (--rm-cache-dir) ile yeniden deneniyor…\n"
@@ -1204,6 +1219,11 @@ final class DownloadStore: ObservableObject {
         for n in names where n.hasPrefix(".dm-") && n.hasSuffix(".part") && !known.contains(n) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))
         }
+    }
+
+    func flushForUpdate() throws {
+        saveWork?.cancel()
+        try JSONEncoder().encode(items).write(to: storeURL, options: .atomic)
     }
 
     private func save() {
