@@ -3,9 +3,9 @@
 **macOS ve Windows için sıfır maliyetli, reklamsız, çok parçalı indirme ve medya stüdyosu.**  
 *Zero-cost, ad-free, multi-segment download manager & media studio for macOS and Windows.*
 
-**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.2.1 · **Lisans / License:** MIT (Ücretsiz / Free)
+**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.3.13 · **Lisans / License:** MIT (Ücretsiz / Free)
 
-[🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](/oerium/OER-Downlaod-Menager/releases/latest)
+[🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)
 
 ![OER Download Manager — 1 Dakikalık Kullanım Tanıtımı](docs/kurulum/OER-Download-Manager-Tanitim.gif)
 
@@ -15,13 +15,13 @@
 
 ### `.dmg` (macOS) ve `.exe` (Windows) Dosyaları Nerede?
 
-Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages` bölümünde **değildir**. Tüm hazır kurulum paketleri GitHub sayfasının sağ sütunundaki **[Releases → Latest → Assets](/oerium/OER-Downlaod-Menager/releases/latest)** altındadır:
+Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages` bölümünde **değildir**. Tüm hazır kurulum paketleri GitHub sayfasının sağ sütunundaki **[Releases → Latest → Assets](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)** altındadır:
 
 | İşletim Sistemi | İndirilecek Dosya (`Releases → Assets`) | Açıklama |
 | :--- | :--- | :--- |
-| **macOS** | `OER Download Manager 1.2.1.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
-| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.2.1.exe` | Windows 10/11 kurulum sihirbazı |
-| **Windows (Taşınabilir)** | `OER-Download-Manager-1.2.1-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
+| **macOS** | `OER.Download.Manager.1.3.13.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
+| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.3.13.exe` | Windows 10/11 kurulum sihirbazı |
+| **Windows (Taşınabilir)** | `OER-Download-Manager-1.3.13-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
 
 ![.dmg ve .exe Nereden İndirilir (Türkçe)](docs/kurulum/00-nereden-indirilir-tr.svg)
 
@@ -36,7 +36,7 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 ### 1. macOS Kurulumu
 
-1. **[Releases → Assets](/oerium/OER-Downlaod-Menager/releases/latest)** altından `OER Download Manager .dmg` (veya `.zip`) dosyasını indir.
+1. **[Releases → Assets](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)** altından `OER Download Manager .dmg` (veya `.zip`) dosyasını indir.
 2. **OER Download Manager** uygulamasını **Applications (Uygulamalar)** klasörüne sürükle.
 3. İlk açılışta macOS güvenlik uyarısı çıkarsa uygulamaya **Sağ Tık → Aç** seçeneğini kullan (bir kez onaylaman yeterli).
 
@@ -44,7 +44,7 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 ### 2. Windows Kurulumu
 
-1. **[Releases → Assets](/oerium/OER-Downlaod-Menager/releases/latest)** altından `OER-Download-Manager-Setup.exe` (veya kurulumsuz `Portable.exe`) dosyasını indir.
+1. **[Releases → Assets](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)** altından `OER-Download-Manager-Setup.exe` (veya kurulumsuz `Portable.exe`) dosyasını indir.
 2. Windows SmartScreen mavi uyarı ekranı çıkarsa **Ek bilgi → Yine de çalıştır** adımlarını izle.
 3. Uygulama açılınca video motoru tek tıkla kurulur ve tarayıcı köprüsü otomatik başlar.
 
@@ -74,13 +74,13 @@ Chrome, Edge, Opera, Brave ve Firefox ile tam uyumludur (`127.0.0.1:48219` yerel
 
 ### Where to Download `.dmg` (macOS) & `.exe` (Windows)?
 
-Ready-to-run installers are **not** stored inside the source folders (`App/`, `windows/`) or under `Packages`. Download them directly from **[Releases → Latest → Assets](/oerium/OER-Downlaod-Menager/releases/latest)** in the right sidebar:
+Ready-to-run installers are **not** stored inside the source folders (`App/`, `windows/`) or under `Packages`. Download them directly from **[Releases → Latest → Assets](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)** in the right sidebar:
 
 | Operating System | File Under `Releases → Assets` | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `OER Download Manager 1.2.1.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
-| **Windows (Installer)** | `OER-Download-Manager-Setup-1.2.1.exe` | Standard Windows 10/11 installer |
-| **Windows (Portable)** | `OER-Download-Manager-1.2.1-Portable.exe` | Runs directly with zero installation |
+| **macOS** | `OER.Download.Manager.1.3.13.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
+| **Windows (Installer)** | `OER-Download-Manager-Setup-1.3.13.exe` | Standard Windows 10/11 installer |
+| **Windows (Portable)** | `OER-Download-Manager-1.3.13-Portable.exe` | Runs directly with zero installation |
 
 ![Where to Download .dmg and .exe (English)](docs/kurulum/00-where-to-download-en.svg)
 
@@ -95,8 +95,8 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 ### Quick Install
 
-- **macOS:** Open the `.dmg` from **[Releases](/oerium/OER-Downlaod-Menager/releases/latest)**, drag **OER Download Manager** to **Applications**, and on first launch use **Right-Click → Open**.
-- **Windows:** Run `Setup.exe` or `Portable.exe` from **[Releases](/oerium/OER-Downlaod-Menager/releases/latest)**. If Windows SmartScreen appears, click **More info → Run anyway**.
+- **macOS:** Open the `.dmg` from **[Releases](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)**, drag **OER Download Manager** to **Applications**, and on first launch use **Right-Click → Open**.
+- **Windows:** Run `Setup.exe` or `Portable.exe` from **[Releases](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)**. If Windows SmartScreen appears, click **More info → Run anyway**.
 - **Browser Extension (Chrome / Brave / Edge / Opera / Firefox):** Open **Settings → Browser Extensions → Show Plugin Folder**, enable **Developer Mode** at `chrome://extensions`, and click **Load unpacked**.
 
 ---
