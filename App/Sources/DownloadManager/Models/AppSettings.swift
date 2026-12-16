@@ -199,16 +199,16 @@ final class AppSettings: ObservableObject {
         case "mp4":
             // Resolution & FPS first (so 4K/2K VP9/AV1 are never downgraded to 480p H.264);
             // prefer H.264 + AAC only as a tie-breaker at the same resolution.
-            expr = "bv*\(h)+ba/b\(h)/bv*+ba/b"
+            expr = "bv*\(h)+ba/b\(h)"
             args = ["-S", "res,fps,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]
         case "webm":
-            expr = "bv*\(h)[ext=webm]+ba[ext=webm]/bv*\(h)+ba/b\(h)/b"
+            expr = "bv*\(h)[ext=webm]+ba[ext=webm]/bv*\(h)+ba/b\(h)"
             args = ["--merge-output-format", "webm"]
         case "mkv":
-            expr = "bv*\(h)+ba/b\(h)/b"
+            expr = "bv*\(h)+ba/b\(h)"
             args = ["--merge-output-format", "mkv"]
         default:
-            expr = "bv*\(h)+ba/b\(h)/b"
+            expr = "bv*\(h)+ba/b\(h)"
         }
         return ["-f", expr] + args
     }
