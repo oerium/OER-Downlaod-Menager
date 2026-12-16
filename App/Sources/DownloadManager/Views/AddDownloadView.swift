@@ -51,12 +51,7 @@ struct AddDownloadView: View {
     }
 
     private var invalidTrimRange: Bool {
-        let s = trimStart.trimmingCharacters(in: .whitespaces)
-        let e = trimEnd.trimmingCharacters(in: .whitespaces)
-        guard !s.isEmpty, !e.isEmpty else { return false }
-        guard let startSec = VideoDownloader.timestampToSeconds(s),
-              let endSec = VideoDownloader.timestampToSeconds(e) else { return true }
-        return startSec >= endSec
+        !VideoDownloader.validRange(trimStart, trimEnd)
     }
 
     var body: some View {
@@ -171,7 +166,7 @@ struct AddDownloadView: View {
                                 Text(settings.L("DD:SN veya boş = tamamı", "MM:SS or empty = full")).font(.caption).foregroundStyle(.secondary)
                             }
                             if invalidTrimRange {
-                                Text(settings.L("Başlangıç süresi bitiş süresinden küçük olmalıdır.", "Start time must be earlier than end time."))
+                                Text(settings.L("Geçerli bir zaman aralığı girin. Bitiş başlangıçtan sonra olmalı.", "Enter valid times with end after start."))
                                     .font(.caption).foregroundStyle(.red)
                             }
                         }

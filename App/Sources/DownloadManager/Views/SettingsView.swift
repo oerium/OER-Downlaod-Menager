@@ -168,7 +168,7 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section(settings.L("Güncellemeler", "Updates")) {
-                Toggle(settings.L("Güncellemeleri otomatik denetle (GitHub Releases)", "Check for updates automatically (GitHub Releases)"), isOn: $settings.checkForUpdates)
+                Toggle(settings.L("Güncellemeleri arka planda indir ve boşta kur", "Download updates in the background and install when idle (GitHub Releases)"), isOn: $settings.checkForUpdates)
                 TextField(settings.L("GitHub Deposu (sahip/depo)", "GitHub Repo (owner/repo)"), text: $settings.githubUpdateRepo)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -315,7 +315,7 @@ struct BrowserSettings: View {
                       systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Button(b == .firefox ? settings.L("Firefox'a Ekle", "Add to Firefox") : settings.L("Eklentiler Sayfasını Aç", "Open Extensions Page")) {
                     if b == .firefox { BrowserIntegration.installFirefoxAddon() } else {
-                        if !BrowserIntegration.filesUpToDate(for: b) { try? BrowserIntegration.prepareFiles(for: b) }
+                        if !BrowserIntegration.filesUpToDate(for: b) { do { _ = try BrowserIntegration.prepareFiles(for: b) } catch { NSAlert(error: error).runModal(); return } }
                         BrowserIntegration.openExtensionsPage(in: b)
                     }
                 }
