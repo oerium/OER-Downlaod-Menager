@@ -247,6 +247,9 @@ enum VideoDownloader {
             args += ["--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg"]
         } else if let audioFmt = mediaOptions?.audioFormat, !audioFmt.isEmpty {
             args += ["-f", "ba/b", "-x", "--audio-format", audioFmt, "--audio-quality", "0"]
+            if audioFmt.lowercased() == "wav" {
+                args += ["--postprocessor-args", "ExtractAudio:-ar 48000"]
+            }
         } else if let maxH = mediaOptions?.maxHeight, maxH > 0 {
             let h = "[height<=\(maxH)]"
             args += ["-f", "bv*\(h)+ba/b\(h)",
