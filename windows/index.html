@@ -82,7 +82,7 @@
             <div class="brand-texts">
               <div class="brand-title-row">
                 <span class="brand-name">OER Download Manager</span>
-                <span class="version-pill" id="versionPill">v1.3.7</span>
+                <span class="version-pill" id="versionPill"></span>
               </div>
               <div class="bridge-sub">
                 <span class="dot" id="bridgeDot"></span>
@@ -472,6 +472,10 @@
                   <option value="720">HD (720p)</option>
                 </select>
               </div>
+              <div class="field">
+                <label data-i18n="subtitleLangsLabel">Altyazı Dilleri</label>
+                <input id="subtitleLangsInput" placeholder="tr,en" />
+              </div>
             </div>
           </div>
         </div>
@@ -520,6 +524,7 @@
           </div>
         </div>
         <div class="wizard-dots" id="wizDots"></div>
+        <button class="ghost sm" id="wizCloseBtn" title="Kapat (Esc)" aria-label="Kapat" style="margin-left:8px;">✕</button>
       </div>
 
       <div class="wizard-body" id="wizBody"></div>

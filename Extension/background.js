@@ -63,8 +63,10 @@ async function ping(settings) {
 async function selfUpdate(target) {
   if (IS_SAFARI || IS_FIREFOX) return;
   try {
-    const self = api.management?.getSelf ? await api.management.getSelf() : null;
+    // #20: management izni olmadan da çalışır: getSelf yoksa mağaza kurulumu update_url ile ayırt edilir
+    const self = api.management?.getSelf ? await api.management.getSelf().catch(() => null) : null;
     if (self && self.installType !== 'development') return;
+    if (!self && api.runtime.getManifest().update_url) return;
     const { reloadedFor } = await api.storage.local.get('reloadedFor');
     if (reloadedFor === target) return;
     await api.storage.local.set({ reloadedFor: target });

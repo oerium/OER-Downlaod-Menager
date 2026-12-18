@@ -143,7 +143,7 @@ const defaultSettings = {
   minimizeToTray: true,
   notifyOnComplete: true,
   showCompletePopup: true,
-  showDetailOnStart: false,
+  showDetailOnStart: true, // #22: macOS ile aynı varsayılan
   autoCloseDetail: false,
   watchClipboard: true,
   videoContainer: 'mp4',
@@ -177,7 +177,9 @@ function persistSiteCookies(cookies) {
 function applyLoginItemSetting() {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return;
   try {
-    app.setLoginItemSettings({ openAtLogin: settings.openAtLogin !== false });
+    const opts = { openAtLogin: settings.openAtLogin !== false };
+    if (process.env.PORTABLE_EXECUTABLE_FILE) opts.path = process.env.PORTABLE_EXECUTABLE_FILE; // taşınabilir sürümde gerçek exe yolu
+    app.setLoginItemSettings(opts);
   } catch {}
 }
 
@@ -738,13 +740,26 @@ function noteBrowserPing(req, parsed) {
   if (!wasConnected) broadcastState(true);
 }
 
+const { checkBridgeRequest } = require('./bridgeSecurity');
+
 function startBridgeServer() {
   bridgeServer = http.createServer((req, res) => {
-    const origin = req.headers.origin || '*';
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-OER-Extension, X-OER-Extension-Id, X-OER-Extension-Version');
+    // ─── #1 GÜVENLİK: Drive-by (zararlı web sitesi) isteklerine karşı Host + Origin + eklenti başlığı doğrulaması ───
+    const deny = (code, error) => {
+      res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error }));
+    };
+    const verdict = checkBridgeRequest(req);
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Origin');
+    if (!verdict.hostOk) return deny(403, 'Invalid host');
+    if (verdict.origin) {
+      if (!verdict.originOk) return deny(403, 'Origin not allowed');
+      res.setHeader('Access-Control-Allow-Origin', verdict.origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-OER-Extension, X-OER-Extension-Id, X-OER-Extension-Version');
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -753,7 +768,13 @@ function startBridgeServer() {
     }
 
     const parsed = new URL(req.url, `http://127.0.0.1:${BRIDGE_PORT}`);
+    // /ping dışındaki tüm uçlar yalnızca tarayıcı eklentisinden (özel başlıkla) çağrılabilir
+    if (parsed.pathname !== '/ping' && !verdict.fromExtension) return deny(403, 'Extension header required');
+    if (req.method === 'POST' && !/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+      return deny(415, 'JSON required');
+    }
     noteBrowserPing(req, parsed);
+    if (verdict.origin) noteChromiumExtensionId(verdict.origin);
 
     if (req.method === 'GET' && parsed.pathname === '/ping') {
       const state = getPublicState();
@@ -842,32 +863,91 @@ function startBridgeServer() {
 }
 
 // ---------- Windows Native Messaging Host Registration ----------
+// #4: Chromium Native Messaging protokolü (4 bayt uzunluk + JSON) gerçekten uygulanır; joker (*) köken yerine
+// eklentinin kendi kimliği kaydedilir; Firefox, Opera, Vivaldi ve Chromium kayıtları eklendi.
+const FIREFOX_ADDON_ID = 'oer-download-manager@okanerdagi.github.io';
+const NATIVE_HOST_PS1 = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$in = [Console]::OpenStandardInput()
+$len = New-Object byte[] 4
+$n = $in.Read($len, 0, 4)
+if ($n -eq 4) {
+  $size = [BitConverter]::ToInt32($len, 0)
+  if ($size -gt 0 -and $size -lt 1048576) {
+    $buf = New-Object byte[] $size
+    $off = 0
+    while ($off -lt $size) { $r = $in.Read($buf, $off, $size - $off); if ($r -le 0) { break }; $off += $r }
+  }
+}
+$exe = $env:OER_APP_EXE
+if (-not $exe) { $exe = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app-path.txt') -Raw -ErrorAction SilentlyContinue }
+$exe = "$exe".Trim()
+$ok = $false
+if ($exe -and (Test-Path -LiteralPath $exe)) {
+  if (-not (Get-Process | Where-Object { $_.Path -eq $exe })) { Start-Process -FilePath $exe -ArgumentList '--background' }
+  $ok = $true
+}
+$json = if ($ok) { '{"ok":true}' } else { '{"ok":false,"error":"app not found"}' }
+$bytes = [Text.Encoding]::UTF8.GetBytes($json)
+$out = [Console]::OpenStandardOutput()
+$out.Write([BitConverter]::GetBytes([int]$bytes.Length), 0, 4)
+$out.Write($bytes, 0, $bytes.Length)
+$out.Flush()
+`;
+
+function isValidChromiumExtensionId(id) {
+  return /^[a-p]{32}$/.test(String(id || ''));
+}
+
+function noteChromiumExtensionId(origin) {
+  const m = /^chrome-extension:\/\/([a-p]{32})\/?$/.exec(String(origin || ''));
+  if (!m) return;
+  const ids = new Set(settings.chromiumExtensionIds || []);
+  if (ids.has(m[1])) return;
+  ids.add(m[1]);
+  settings.chromiumExtensionIds = Array.from(ids).sort();
+  try { saveSettings(); } catch {}
+  registerWindowsNativeHost();
+}
+
 function registerWindowsNativeHost() {
   if (process.platform !== 'win32') return;
   try {
     const hostDir = path.join(appDataDir, 'native-host');
     fs.mkdirSync(hostDir, { recursive: true });
+    const exePath = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    fs.writeFileSync(path.join(hostDir, 'app-path.txt'), exePath, 'utf8');
+    fs.writeFileSync(path.join(hostDir, 'oer-native-host.ps1'), NATIVE_HOST_PS1, 'utf8');
     const batPath = path.join(hostDir, 'oer-native-host.cmd');
-    const exePath = process.execPath;
-    fs.writeFileSync(batPath, `@echo off\r\nstart "" "${exePath}" --background\r\n`, 'utf8');
-    const manifestPath = path.join(hostDir, `${NATIVE_HOST_NAME}.json`);
-    const manifest = {
+    fs.writeFileSync(batPath, '@echo off\r\npowershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0oer-native-host.ps1"\r\n', 'utf8');
+
+    const ids = (settings.chromiumExtensionIds || []).filter(isValidChromiumExtensionId);
+    const chromiumManifest = path.join(hostDir, `${NATIVE_HOST_NAME}.json`);
+    fs.writeFileSync(chromiumManifest, JSON.stringify({
       name: NATIVE_HOST_NAME,
       description: 'OER Download Manager Native Messaging Host',
       path: batPath,
       type: 'stdio',
-      allowed_origins: ['chrome-extension://*/']
-    };
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+      allowed_origins: ids.map((id) => `chrome-extension://${id}/`)
+    }, null, 2), 'utf8');
+    const firefoxManifest = path.join(hostDir, `${NATIVE_HOST_NAME}.firefox.json`);
+    fs.writeFileSync(firefoxManifest, JSON.stringify({
+      name: NATIVE_HOST_NAME,
+      description: 'OER Download Manager Native Messaging Host',
+      path: batPath,
+      type: 'stdio',
+      allowed_extensions: [FIREFOX_ADDON_ID]
+    }, null, 2), 'utf8');
 
-    const regKeys = [
-      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
-      `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
-      `HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`
-    ];
-    for (const key of regKeys) {
-      spawn('reg.exe', ['add', key, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'], { windowsHide: true });
+    const chromiumKeys = [
+      'Google\\Chrome', 'Microsoft\\Edge', 'BraveSoftware\\Brave-Browser', 'Opera Software', 'Vivaldi', 'Chromium'
+    ].map((k) => `HKCU\\Software\\${k}\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`);
+    if (ids.length) {
+      for (const key of chromiumKeys) {
+        spawn('reg.exe', ['add', key, '/ve', '/t', 'REG_SZ', '/d', chromiumManifest, '/f'], { windowsHide: true });
+      }
     }
+    spawn('reg.exe', ['add', `HKCU\\Software\\Mozilla\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`, '/ve', '/t', 'REG_SZ', '/d', firefoxManifest, '/f'], { windowsHide: true });
   } catch {}
 }
 
@@ -987,7 +1067,7 @@ try {
     $local = Join-Path $env:LOCALAPPDATA 'Programs\oer-download-manager\OER Download Manager.exe'
     if (Test-Path -LiteralPath $local) { $target = $local }
   }
-  Start-Process -FilePath $target -ArgumentList '--oer-updated'
+  if ($env:OER_RELAUNCH -ne '0') { Start-Process -FilePath $target -ArgumentList '--oer-updated' }
 } catch {
   if ($swapped -and (Test-Path -LiteralPath $backup)) {
     if (Test-Path -LiteralPath $exe) { [IO.File]::Replace($backup,$exe,$null) }
@@ -997,21 +1077,34 @@ try {
 }
 `;
 
-async function installReadyUpdateAndQuit(manual = false) {
+async function installReadyUpdateAndQuit(manual = false, { onQuit = false } = {}) {
   const job = pendingInstall;
   if (manual && job) job.interactive = true;
-  if (!job || verifyingUpdate || !canInstall(job)) return { ok:false };
+  // #10: Elle "Güncelle" denildiğinde indirme sürüyorsa sessizce bekleme yok; kullanıcı bilgilendirilir
+  if (manual && job && busyForUpdate() && mainWindow && !mainWindow.isDestroyed()) {
+    const tr = settings.lang !== 'en';
+    dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: tr ? 'Güncelleme hazır' : 'Update ready',
+      message: tr ? `v${job.version} indirildi ve doğrulandı.` : `v${job.version} is downloaded and verified.`,
+      detail: tr ? 'Süren indirme/dönüştürme işleri bitince otomatik kurulacak ve uygulama yeniden açılacak.' : 'It will install automatically and relaunch as soon as the running downloads/conversions finish.'
+    }).catch(() => {});
+    return { ok: false, waiting: true };
+  }
+  if (!job || verifyingUpdate) return { ok:false };
+  if (!onQuit && !canInstall(job)) return { ok:false };
+  if (onQuit && (job !== pendingInstall || updateState.status !== 'ready' || settings.autoUpdateApp === false)) return { ok:false };
   verifyingUpdate = true;
   try {
     if ((await computeFileSha256(job.file)).toLowerCase() !== job.sha.toLowerCase()) throw new Error('SHA-256 mismatch');
-    if (!canInstall(job)) return { ok:false };
+    if (!onQuit && !canInstall(job)) return { ok:false };
     const portable = process.env.PORTABLE_EXECUTABLE_FILE;
     updateState.status = 'installing';
     broadcastState(true);
     const child = spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',applyRelease],{
       detached:true, stdio:'ignore', windowsHide:true,
       env:{...process.env,OER_APP_EXE:portable || process.execPath,OER_WAIT_PID:String(process.pid),
-           OER_INSTALLER:job.file,OER_SHA:job.sha,OER_PORTABLE:portable ? '1':'0'}
+           OER_INSTALLER:job.file,OER_SHA:job.sha,OER_PORTABLE:portable ? '1':'0',OER_RELAUNCH:onQuit ? '0':'1'}
     });
     await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});
     child.unref();
@@ -1023,6 +1116,7 @@ async function installReadyUpdateAndQuit(manual = false) {
     broadcastState(true);
     return {ok:false};
   } finally { verifyingUpdate = false; }
+  if (onQuit) return { ok: true };
   isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
@@ -1169,7 +1263,8 @@ function createMainWindow() {
   const iconPath = fs.existsSync(icoPath) ? icoPath : (fs.existsSync(pngPath) ? pngPath : undefined);
 
   mainWindow = new BrowserWindow({
-    show: !process.argv.includes('--oer-updated'),
+    // #4: Eklentiden (--background) veya güncelleme sonrası (--oer-updated) açılışta pencere gösterilmez
+    show: !process.argv.includes('--oer-updated') && !process.argv.includes('--background'),
     width: 1080,
     height: 680,
     minWidth: 820,
@@ -1405,9 +1500,23 @@ if (!gotLock) {
   });
 }
 
-app.on('before-quit', () => {
+// #6: Kapanışta indirmeler duraklatılır (yt-dlp/ffmpeg süreç ağacı kapanır), geçmiş kaydedilir;
+// hazır güncelleme varsa uygulama kapanırken sessizce kurulur (yeniden açılmaz)
+let quitPrepared = false;
+app.on('before-quit', (e) => {
   isQuitting = true;
   if (clipboardTimer) clearInterval(clipboardTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (bridgeServer) { try { bridgeServer.close(); } catch {} }
+  if (quitPrepared) return;
+  e.preventDefault();
+  quitPrepared = true;
+  (async () => {
+    try { engine.pauseAll(); } catch {}
+    try { saveHistory(); } catch {}
+    if (pendingInstall && updateState.status === 'ready') {
+      try { await installReadyUpdateAndQuit(false, { onQuit: true }); } catch {}
+    }
+    app.quit();
+  })();
 });

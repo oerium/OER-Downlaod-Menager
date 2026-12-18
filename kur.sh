@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="OER Download Manager"
 BUNDLE_ID="com.okanerdagi.oer-download-manager"
-VERSION="${VERSION:-1.3.13}"
+# Tek sürüm kaynağı: windows/package.json (project.yml ve CI aynı değeri doğrular)
+VERSION="${VERSION:-$(python3 -c "import json;print(json.load(open('$ROOT/windows/package.json'))['version'])")}"
+BUILD_NUM="$(echo "$VERSION" | awk -F. '{printf "%d%02d%03d", $1, $2, $3}')"
 BUILD_DIR="$ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 ZIP_PATH="$BUILD_DIR/$APP_NAME $VERSION.zip"
@@ -55,7 +57,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key>
   <string>$VERSION</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$BUILD_NUM</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>
@@ -80,6 +82,39 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
       <string>Viewer</string>
     </dict>
   </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.bittorrent.torrent</string>
+      <key>UTTypeDescription</key>
+      <string>BitTorrent Document</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>torrent</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-bittorrent</string></array>
+      </dict>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>BitTorrent Document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array><string>org.bittorrent.torrent</string></array>
+    </dict>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.utilities</string>
   <key>NSHumanReadableCopyright</key>
   <string>MIT License — Okan Erdağı</string>
 </dict>
@@ -128,6 +163,20 @@ rm -rf "$TMP_BIN"
 # 5. Tarayıcı eklentisini paketle
 echo "▶ Tarayıcı eklentisi (Instagram + YouTube Studio) paketleniyor..."
 cp -R "$ROOT/Extension" "$APP_BUNDLE/Contents/Resources/ChromeExtension"
+
+# 5b. #7: Firefox eklentisi de pakete girer (imzalı sürüm varsa o, yoksa geçici yüklenebilen imzasız sürüm)
+if command -v zsh >/dev/null 2>&1 && [ -f "$ROOT/scripts/pack-firefox.sh" ]; then
+  EXT_VERSION="$(python3 -c "import json;print(json.load(open('$ROOT/Extension/manifest.json'))['version'])")"
+  if AMO_JWT_ISSUER="${AMO_JWT_ISSUER:-}" zsh "$ROOT/scripts/pack-firefox.sh" >/dev/null 2>&1; then
+    if [ -f "$BUILD_DIR/oer-download-manager-firefox-$EXT_VERSION-signed.xpi" ]; then
+      cp "$BUILD_DIR/oer-download-manager-firefox-$EXT_VERSION-signed.xpi" "$APP_BUNDLE/Contents/Resources/FirefoxExtension.xpi"
+    elif [ -f "$BUILD_DIR/oer-download-manager-firefox-$EXT_VERSION.xpi" ]; then
+      cp "$BUILD_DIR/oer-download-manager-firefox-$EXT_VERSION.xpi" "$APP_BUNDLE/Contents/Resources/FirefoxExtension-unsigned.xpi"
+    fi
+  else
+    echo "⚠ Firefox eklentisi paketlenemedi (devam ediliyor)"
+  fi
+fi
 
 # 6. Yerel Tools varsa göm
 for tool in yt-dlp ffmpeg gallery-dl; do

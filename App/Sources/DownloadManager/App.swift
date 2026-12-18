@@ -16,9 +16,12 @@ final class AppCore {
         server = ServerController(store: store, settings: settings)
         AppDelegate.sharedStore = store
         ClipboardWatcher.shared.start(store: store, settings: settings)
+        VideoDownloader.cleanupMergedCookies() // #9: önceki oturumdan kalan çerez kopyaları silinir
         UpdateChecker.shared.start(store: store, settings: settings)
-        ToolInstaller.shared.checkLatestYtDlp()
-        ToolInstaller.shared.ensureEssentialToolsOnLaunch()
+        if UpdateChecker.testFeed == nil { // uçtan uca güncelleme testinde araç indirmesi atlanır
+            ToolInstaller.shared.checkLatestYtDlp()
+            ToolInstaller.shared.ensureEssentialToolsOnLaunch()
+        }
     }
 }
 

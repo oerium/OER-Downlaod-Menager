@@ -172,9 +172,10 @@ enum FileCategory: String, CaseIterable, Identifiable, Codable {
     static func detect(fileName: String, kind: DownloadKind) -> FileCategory {
         if kind == .video { return .video }
         let ext = (fileName as NSString).pathExtension.lowercased()
-        guard !ext.isEmpty else { return .other }
+        // #19: Instagram gönderi/albüm klasörleri uzantısız olsa da "Resimler" altında görünür
+        guard !ext.isEmpty else { return kind == .instagram ? .image : .other }
         for (cat, exts) in table where exts.contains(ext) { return cat }
-        return .other
+        return kind == .instagram ? .image : .other
     }
 }
 

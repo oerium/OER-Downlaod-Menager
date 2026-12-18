@@ -5,7 +5,7 @@ on:
       version:
         description: 'Version (without v)'
         required: true
-        default: '1.3.13'
+        default: '1.4.0'
       windows_run:
         description: 'Unified workflow run ID'
         required: true

@@ -5,45 +5,55 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Sürüm numarası (örnek: 1.3.8)'
-        required: true
-        default: '1.3.13'
 
 permissions:
   contents: write
 
-jobs:
-  build-macos:
-    name: macOS Universal (.dmg + .zip)
-    runs-on: macos-15
-    steps:
-      - name: Kaynak kodunu al
-        uses: actions/checkout@v6
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
-      - name: Sürüm bilgisini doğrula
+jobs:
+  check:
+    name: Sürüm tutarlılığı ve testler
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Etiket = windows/package.json = project.yml
         id: ver
         shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
-          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
-          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+          PKG=$(node -p "require('./windows/package.json').version")
+          XC=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1)
+          echo "package.json=$PKG project.yml=$XC ref=$GITHUB_REF_NAME"
+          [ "$PKG" = "$XC" ] || { echo "windows/package.json ile project.yml sürümü farklı"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then [ "v$PKG" = "$GITHUB_REF_NAME" ] || { echo "Etiket sürümle eşleşmiyor"; exit 1; }; fi
+          echo "VERSION=$PKG" >> "$GITHUB_OUTPUT"
+      - name: Eklenti ve Windows JS sözdizimi
+        run: for f in Extension/*.js windows/*.js windows/engine/*.js; do node --check "$f"; done
 
+  build-macos:
+    name: macOS Universal (.dmg + .zip)
+    needs: check
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
       - name: macOS uygulaması derle ve DMG/ZIP paketle
         env:
-          VERSION: ${{ steps.ver.outputs.VERSION }}
+          VERSION: ${{ needs.check.outputs.version }}
           SKIP_INSTALL: '1'
         run: |
           sh scripts/test-torrent.sh
           chmod +x ./kur.sh
           ./kur.sh
           ls -lh build/
-
-      - name: macOS paketlerini aktar
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
           name: macos-release
           path: |
@@ -52,85 +62,66 @@ jobs:
 
   build-windows:
     name: Windows (Setup .exe + Portable .exe)
+    needs: check
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
-      - name: Kaynak kodunu al
-        uses: actions/checkout@v6
-
-      - name: Node.js 22 kur
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
-
-      - name: Sürüm bilgisini doğrula
-        id: ver
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
-        run: |
-          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
-          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Windows sürümünü eşitle ve kurulum paketlerini derle
+      - name: Testler ve kurulum paketleri
         working-directory: windows
         shell: bash
         run: |
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${{ steps.ver.outputs.VERSION }}';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
-          npm install
+          npm install --no-audit --no-fund
           npm test
           npm run build:win -- --publish never
           ls -lh dist/
-
-      - name: Windows paketlerini aktar
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-release
-          path: |
-            windows/dist/*.exe
+          path: windows/dist/*.exe
 
   publish-release:
     name: Birleşik GitHub Release Yayınla
-    needs: [build-macos, build-windows]
+    needs: [check, build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Sürüm bilgisini doğrula
-        id: ver
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
-        run: |
-          [[ "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          echo "VERSION=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
-          echo "TAG=v${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Mevcut derleme paketlerini indir
-        uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v7
         with:
           pattern: '*-release'
           path: release-assets
           merge-multiple: true
-
-      - name: SHA-256 Doğrulama Dosyası Oluştur
+      - name: Adları GitHub biçimine getir ve SHA256SUMS.txt üret
         run: |
           cd release-assets
-          v="${{ steps.ver.outputs.VERSION }}"
+          v="${{ needs.check.outputs.version }}"
+          # #11: GitHub yüklerken boşlukları noktaya çevirir; özetler de AYNI adla üretilir
           mv "OER Download Manager $v.zip" "OER.Download.Manager.$v.zip"
-          for file in "OER.Download.Manager.$v.zip" "OER Download Manager $v.dmg" "OER-Download-Manager-Setup-$v.exe" "OER-Download-Manager-$v-Portable.exe"; do
+          mv "OER Download Manager $v.dmg" "OER.Download.Manager.$v.dmg"
+          for file in "OER.Download.Manager.$v.zip" "OER.Download.Manager.$v.dmg" "OER-Download-Manager-Setup-$v.exe" "OER-Download-Manager-$v-Portable.exe"; do
             test -s "$file"
           done
           sha256sum * > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           ls -lh
-
-      - name: Tek GitHub Release üzerinde macOS + Windows yayınla (Ücretsiz)
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           target_commitish: ${{ github.sha }}
-          tag_name: ${{ steps.ver.outputs.TAG }}
-          name: OER Download Manager ${{ steps.ver.outputs.VERSION }} (macOS & Windows)
+          name: OER Download Manager ${{ needs.check.outputs.version }} (macOS & Windows)
           generate_release_notes: true
           body: |
-            macOS Universal ve Windows x64. Otomatik güncellemeler, indirme ve dönüştürme işleri bittiğinde uygulanır.
-          files: |
-            release-assets/*
+            macOS Universal ve Windows x64. Güncellemeler arka planda indirilir, SHA-256 ile doğrulanır ve indirme/dönüştürme işleri bittiğinde otomatik kurulur.
+          files: release-assets/*
+      - name: Eski sürümleri temizle (son 5 sürüm korunur)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,createdAt \
+            -q 'sort_by(.createdAt) | reverse | .[5:] | .[].tagName' | while read -r tag; do
+            [ -n "$tag" ] || continue
+            echo "Eski sürüm siliniyor: $tag"
+            gh release delete "$tag" --repo "${{ github.repository }}" --yes || true
+          done

@@ -107,10 +107,34 @@ enum VideoDownloader {
         case (nil, let b?): return b
         case (let a?, let b?):
             let body = ((try? String(contentsOfFile: b, encoding: .utf8)) ?? "") + "\n" + ((try? String(contentsOfFile: a, encoding: .utf8)) ?? "")
-            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oer-cookies-\(UUID().uuidString).txt")
+            // #9: Birleşik çerezler kullanıcıya özel 0700 klasörde tutulur ve eskiyenler temizlenir (/tmp'de birikmez)
+            cleanupMergedCookies(olderThan: 6 * 3600)
+            let dir = mergedCookiesDirectory
+            let tmp = dir.appendingPathComponent("oer-cookies-\(UUID().uuidString).txt")
             guard (try? body.write(to: tmp, atomically: true, encoding: .utf8)) != nil else { return a }
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tmp.path)
             return tmp.path
+        }
+    }
+
+    static var mergedCookiesDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("OER Download Manager/session-cookies", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir
+    }
+
+    /// Eski birleşik çerez dosyalarını siler (uygulama açılışında tümü, çalışırken belirli yaştan eskiler).
+    static func cleanupMergedCookies(olderThan age: TimeInterval = 0) {
+        let fm = FileManager.default
+        let now = Date()
+        for dir in [mergedCookiesDirectory, fm.temporaryDirectory] {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for url in items where url.lastPathComponent.hasPrefix("oer-cookies-") && url.pathExtension == "txt" {
+                let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if age == 0 || now.timeIntervalSince(mod) > age { try? fm.removeItem(at: url) }
+            }
         }
     }
 
@@ -455,6 +479,7 @@ enum VideoDownloader {
                                     vcodec: String,
                                     acodec: String,
                                     onProcess: ((Process) -> Void)? = nil,
+                                    shouldContinue: (() -> Bool)? = nil,
                                     onProgress: ((Int, String) -> Void)? = nil,
                                     completion: @escaping (Bool?) -> Void) {
         guard fileURL.pathExtension.lowercased() == "mp4",
@@ -477,7 +502,14 @@ enum VideoDownloader {
                 .appendingPathComponent(".oer_compat_\(UUID().uuidString.prefix(8)).mp4")
             let totalUs = probed.durationSec > 0 ? probed.durationSec * 1_000_000.0 : 0
 
+            // #15: İptal edildiyse (yoklama sırasında da) FFmpeg başlatılmaz ve dosya değiştirilmez
+            func keepGoing() -> Bool {
+                guard let shouldContinue else { return true }
+                return Thread.isMainThread ? shouldContinue() : DispatchQueue.main.sync(execute: shouldContinue)
+            }
+
             func runFFmpeg(_ codecArgs: [String], label: String) -> Bool {
+                guard keepGoing() else { return false }
                 try? FileManager.default.removeItem(at: tmpURL)
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: ffmpeg)
@@ -537,6 +569,11 @@ enum VideoDownloader {
                 }
             }
             // Both paths are siblings. POSIX rename leaves the original intact on failure.
+            if !keepGoing() {
+                try? FileManager.default.removeItem(at: tmpURL)
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
             let replaced = ok && Darwin.rename(tmpURL.path, fileURL.path) == 0
             if !replaced { try? FileManager.default.removeItem(at: tmpURL) }
             DispatchQueue.main.async { completion(replaced ? true : nil) }

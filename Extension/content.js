@@ -8,6 +8,65 @@
   const DL_EXT = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|dmg|pkg|iso|exe|msi|apk|deb|rpm|pdf|epub|mobi|doc|docx|xls|xlsx|ppt|pptx|mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|aac|ogg|jar|bin|img|csv|psd|ai|ttf|otf|woff2?)(\?|#|$)/i;
 
   let state = { online: false, clickIntercept: false, settings: { intercept: true } };
+
+  // ---------- #19: Tarayıcı dili Türkçe değilse OER çubuğu ve bildirimleri İngilizce gösterilir ----------
+  const OER_IS_TR = String((api.i18n && api.i18n.getUILanguage && api.i18n.getUILanguage()) || navigator.language || '').toLowerCase().startsWith('tr');
+  const OER_EN = {
+    '! Başlangıç bitişten küçük olmalı': '! Start must be before end', '! Başlangıç veya bitiş süresi girin': '! Enter a start or end time',
+    '! OER Download Manager açık mı?': '! Is OER Download Manager running?', '✂️ Aralığı İndir': '✂️ Download Range',
+    'Başlangıç': 'Start', 'Bitiş': 'End', 'Şu An': 'Now', 'Video Kes — Aralık Seçerek İndir': 'Cut Video — Download a Range',
+    'Akıllı Otomatik İndir': 'Smart Auto Download', 'Altyazı bulunamadı': 'No subtitles found', 'Altyazı hazırlanıyor…': 'Preparing subtitles…',
+    'Altyazı yok': 'No subtitles', 'Altyazı İndir (.SRT)': 'Download Subtitles (.SRT)', 'A–B Döngü kapalı': 'A–B loop off',
+    'A–B Döngü aktif': 'A–B loop on', 'Ekran Görüntüsü Al (.PNG)': 'Take Screenshot (.PNG)', 'Fare Tekerleği ile Ses': 'Mouse Wheel Volume',
+    'Fotoğraf / Albüm İndir': 'Download Photo / Album', 'Fotoğraf / Galeri İndir': 'Download Photo / Gallery',
+    'Gelişmiş Tekrarlayıcı (Loop / A–B)': 'Advanced Looper (Loop / A–B)', 'Gelişmiş Tekrarlayıcı': 'Advanced Looper', 'Gönderiliyor…': 'Sending…',
+    'Görsel': 'Image', 'Hikaye / Öne Çıkanlar': 'Stories / Highlights', 'Kayıpsız (WAV)': 'Lossless (WAV)', 'Kompakt Moda Geç': 'Switch to Compact Mode',
+    'Küçük Resim / Kapak (.JPG)': 'Thumbnail / Cover (.JPG)', 'MP3 / WAV Dönüştürücü': 'MP3 / WAV Converter', 'Müzik (MP3)': 'Music (MP3)',
+    'OER ile İndir (TR + EN)': 'Download with OER (TR + EN)', 'OER Çubuğunu Göster': 'Show OER Bar', 'Odak Modu (Çevreyi Yumuşat)': 'Focus Mode (Dim Surroundings)',
+    'Oynatma Hızı (1x / 1.25x / 1.5x / 2x / 0.75x)': 'Playback Speed (1x / 1.25x / 1.5x / 2x / 0.75x)', 'Reel / Video İndir': 'Download Reel / Video',
+    'Resim İçinde Resim (PiP)': 'Picture in Picture (PiP)', 'Sekme dışı duraklatma açık': 'Pause on tab leave: on', 'Sekme dışı duraklatma kapalı': 'Pause on tab leave: off',
+    'Sekmeden Çıkınca Duraklat': 'Pause When Leaving Tab', 'Sinema Modu (Işıkları Kapat)': 'Cinema Mode (Lights Off)', 'Tekerlek sesi açık': 'Wheel volume on',
+    'Tekerlek sesi kapalı': 'Wheel volume off', 'Tekrar açık': 'Repeat on', 'Tekrar kapalı': 'Repeat off', 'Tüm Profili İndir': 'Download Entire Profile',
+    'Tüm Proje / Görselleri İndir': 'Download Whole Project / Images', 'Türkçe Altyazı (Anında)': 'Turkish Subtitles (Instant)', 'VTT boş': 'Empty VTT',
+    'Video Kes (Aralık Seçerek İndir)': 'Cut Video (Download a Range)', 'Video İndir (1080p)': 'Download Video (1080p)',
+    'Video İndir (4K / 1080p / Kırp)': 'Download Video (4K / 1080p / Trim)', 'Video İndir (En Yüksek)': 'Download Video (Best)',
+    'Video İzlerken Hızlı Arama': 'Quick Seek While Watching', 'Yalnızca Ses İndir': 'Download Audio Only', 'Yorumlar Bölümünü Gizle': 'Hide Comments',
+    'Yorumlar gösteriliyor': 'Comments shown', 'Yüzen Mini Oynatıcı (Kaydırırken)': 'Floating Mini Player (While Scrolling)',
+    'Yüzen oynatıcı açık': 'Floating player on', 'Yüzen oynatıcı kapalı': 'Floating player off', 'Önerilen': 'Recommended',
+    'İngilizce Altyazı (Anında)': 'English Subtitles (Instant)', '✓ OER kuyruğuna eklendi': '✓ Added to OER queue', '⬇ OER İndir': '⬇ OER Download',
+    'Ses / MP3 Dönüştürücü': 'Audio / MP3 Converter', 'Video İndir (OER)': 'Download Video (OER)', 'Tüm Oynatma Listesi': 'Whole Playlist',
+    'Tüm Videoyu Tekrarla': 'Repeat Whole Video'
+  };
+  const OER_EN_KEYS = Object.keys(OER_EN).sort((a, b) => b.length - a.length);
+  function oerT(str) {
+    if (OER_IS_TR || typeof str !== 'string') return str;
+    const t = str.trim();
+    if (OER_EN[t]) return str.replace(t, OER_EN[t]);
+    let out = str;
+    for (const k of OER_EN_KEYS) if (k.length >= 6 && out.includes(k)) out = out.split(k).join(OER_EN[k]);
+    return out.replace(/^Hız: /, 'Speed: ');
+  }
+  function oerTranslateTree(root) {
+    if (OER_IS_TR || !root || !root.querySelectorAll) return;
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = tw.nextNode())) { const v = oerT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+    for (const el of root.querySelectorAll('[placeholder],[title]')) {
+      for (const a of ['placeholder', 'title']) { const v = el.getAttribute(a); if (v) { const tv = oerT(v); if (tv !== v) el.setAttribute(a, tv); } }
+    }
+  }
+  if (!OER_IS_TR) {
+    new MutationObserver((muts) => {
+      for (const m of muts) for (const node of m.addedNodes) {
+        if (node.nodeType === 1 && (String(node.className || '').includes('oer') || node.id?.startsWith?.('oer'))) oerTranslateTree(node);
+        else if (node.nodeType === 1 && node.closest && node.closest('[class*="oer"]')) oerTranslateTree(node);
+        else if (node.nodeType === 3 && node.parentElement && node.parentElement.closest('[class*="oer"]')) {
+          const v = oerT(node.nodeValue); if (v !== node.nodeValue) node.nodeValue = v;
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   const IS_FIREFOX = typeof browser !== 'undefined' && String(browser.runtime.getURL('')).startsWith('moz-extension:');
 
   function refresh() {
@@ -607,14 +666,42 @@
       ccPop.className = 'oer-yt-pop';
       ccPop.innerHTML = `<div class="oer-yt-pop-title">Altyazı İndir (.SRT)</div>`;
 
+      function extractCaptionTracks(html) {
+        const key = '"captionTracks":';
+        const at = html.indexOf(key);
+        if (at < 0) return null;
+        let i = at + key.length;
+        while (html[i] === ' ') i++;
+        if (html[i] !== '[') return null;
+        let depth = 0, inStr = false, esc = false;
+        for (let j = i; j < html.length; j++) {
+          const c = html[j];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (c === '\\') esc = true;
+            else if (c === '"') inStr = false;
+            continue;
+          }
+          if (c === '"') inStr = true;
+          else if (c === '[' || c === '{') depth++;
+          else if (c === ']' || c === '}') {
+            depth--;
+            if (depth === 0) {
+              try { return JSON.parse(html.slice(i, j + 1)); } catch { return null; }
+            }
+          }
+        }
+        return null;
+      }
+
       async function downloadInstantSRT(targetLang) {
         ccPop.classList.remove('open');
         showToast('Altyazı hazırlanıyor…');
         try {
           const html = await fetch(location.href, { credentials: 'include' }).then((r) => r.text());
-          const m = html.match(/"captionTracks":(\[.*?\])/);
-          if (!m) throw new Error('Altyazı bulunamadı');
-          const tracks = JSON.parse(m[1]);
+          // #8: İç içe dizilerde bozulan tembel regex yerine dengeli köşeli parantez ayrıştırıcısı
+          const tracks = extractCaptionTracks(html);
+          if (!tracks) throw new Error('Altyazı bulunamadı');
           if (!tracks.length) throw new Error('Altyazı yok');
           let track = tracks.find((t) => (t.languageCode || '').toLowerCase().startsWith(targetLang));
           let url = track ? track.baseUrl : (tracks[0].baseUrl + `&tlang=${encodeURIComponent(targetLang)}`);

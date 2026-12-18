@@ -5,7 +5,7 @@ import SafariServices
 
 /// Browser extension helpers. Supported browsers for the guided setup: Safari, Google Chrome, Brave, Opera, Firefox.
 enum BrowserIntegration {
-    static let safariExtensionID = "com.okanerdagi.oerdownloadmanager.safari"
+    static let safariExtensionID = "com.okanerdagi.oer-download-manager.safari"
     /// Set this once the extension is published on the Chrome Web Store; the wizard then links to it.
     static let chromeWebStoreURL: URL? = nil
 

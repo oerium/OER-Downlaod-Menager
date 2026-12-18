@@ -114,8 +114,8 @@ assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles:
 let subtitle = directory.appendingPathComponent("Örnek [123].tr.srt")
 try Data("test".utf8).write(to: subtitle)
 assert(VideoDownloader.verifiedOutput(video.path,directory: directory,subtitles: true,thumbnail: false).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } == subtitle.resolvingSymlinksInPath().path)
-assert(UpdateChecker.isNewer("1.3.13",than:"1.3.12"))
-assert(!UpdateChecker.isNewer("1.3.13",than:"1.3.13"))
+assert(UpdateChecker.isNewer("1.4.0",than:"1.3.13"))
+assert(!UpdateChecker.isNewer("1.4.0",than:"1.4.0"))
 let nextBundle = directory.appendingPathComponent("nextBundle.app")
 let old = directory.appendingPathComponent("old.app")
 for dir in [nextBundle,old] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false) }

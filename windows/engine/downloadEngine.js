@@ -7,7 +7,30 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
+
+/** #6: Windows'ta yalnızca yt-dlp değil, alt ffmpeg.exe dahil tüm süreç ağacı kapatılır (yetim süreç / dosya kilidi kalmaz). */
+/** #17: Windows'ta EPERM/EBUSY (antivirüs, Explorer önizleme kilidi) için kısa aralıklarla yeniden dener. */
+function renameWithRetrySync(from, to, attempts = 12) {
+  for (let i = 0; i < attempts; i++) {
+    try { fs.renameSync(from, to); return; } catch (err) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code) || i === attempts - 1) throw err;
+      const until = Date.now() + 250 * (i + 1);
+      while (Date.now() < until) { /* kısa bekleme */ }
+    }
+  }
+}
+
+function killTree(proc) {
+  if (!proc || proc.killed || proc.exitCode !== null) return;
+  if (process.platform === 'win32' && proc.pid) {
+    try {
+      execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {});
+      return;
+    } catch {}
+  }
+  try { proc.kill(); } catch {}
+}
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -109,6 +132,14 @@ function isSocialUrl(rawUrl) {
   return SOCIAL_HOSTS.some((d) => h === d || h.endsWith('.' + d));
 }
 
+// #12: Galeri siteleri (gallery-dl motoru) — ham HTML yerine gerçek görseller indirilir
+const GALLERY_HOSTS = ['behance.net', 'pinterest.com', 'pin.it', 'x.com', 'twitter.com', 'reddit.com', 'tumblr.com', 'flickr.com', 'deviantart.com', 'artstation.com'];
+function isGalleryUrl(rawUrl) {
+  const h = getHostname(rawUrl);
+  if (!h) return false;
+  return GALLERY_HOSTS.some((d) => h === d || h.endsWith('.' + d)) || /^([a-z]{2,3}\.)?pinterest\.[a-z.]{2,6}$/.test(h);
+}
+
 function isMagnetUrl(rawUrl) {
   return /^magnet:\?/i.test(String(rawUrl || '').trim());
 }
@@ -208,11 +239,15 @@ function verifiedOutput(raw, dir, metadata) {
   if (!raw || raw === 'NA') return '';
   const file = path.resolve(dir, raw);
   const root = path.resolve(dir);
-  if (!file.startsWith(root + path.sep)) return '';
+  // #5: Windows'ta sürücü harfi / klasör büyük-küçük harf farkı (C:\ vs c:\) yanlış hata üretmez
+  const rel = path.relative(root, file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return '';
   try {
     const usable = f => {
       const st = fs.lstatSync(f);
-      return st.isFile() && st.size > 0 && fs.realpathSync(f).startsWith(fs.realpathSync(root)+path.sep);
+      if (!st.isFile() || st.size <= 0) return false;
+      const r = path.relative(fs.realpathSync(root), fs.realpathSync(f));
+      return Boolean(r) && !r.startsWith('..') && !path.isAbsolute(r);
     };
     if (!metadata) return usable(file) ? file : '';
     const {dir:folder,name} = path.parse(file);
@@ -628,6 +663,9 @@ class DownloadEngine {
       kind = 'torrent';
     } else if (isInstagramUrl(rawUrl) && mode !== 'file') {
       kind = 'instagram';
+    } else if (isGalleryUrl(rawUrl) && (['image', 'images', 'photo', 'gallery'].includes(mode)
+      || (mode === 'file' && !/\.(zip|rar|7z|exe|msi|dmg|pkg|iso|pdf|mp4|mkv|webm|mov|mp3|m4a|flac|wav|jpg|jpeg|png|gif|webp)(\?|#|$)/i.test(rawUrl)))) {
+      kind = 'instagram'; // gallery-dl motoru
     } else if (['video', 'audio', 'mp3', 'wav', 'm4a', 'srt', 'subtitles', 'thumbnail'].includes(mode) || (mode === 'auto' && isSocialUrl(rawUrl))) {
       kind = 'video';
     }
@@ -1254,6 +1292,9 @@ class DownloadEngine {
         args.push('-N', String(Math.max(4, Math.min(16, Number(s.segmentCount) || 8))));
       }
 
+      // #13: Tarayıcı kimliği ve sayfa adresi (referer) gönderilir; 403 ve format düşmesi azalır
+      args.push('--user-agent', item.userAgent || BROWSER_UA);
+      if (item.referer || opts.referer) args.push('--referer', String(item.referer || opts.referer));
       if (ffmpeg) args.push('--ffmpeg-location', path.dirname(ffmpeg));
       if (deno) args.push('--js-runtimes', `deno:${deno}`, '--remote-components', 'ejs:github');
       if (useCookies && cookieFile) args.push('--cookies', cookieFile);
@@ -1268,6 +1309,7 @@ class DownloadEngine {
       if (isAudio) {
         const fmt = ['mp3', 'wav', 'm4a'].includes(audioFmt) ? audioFmt : 'mp3';
         args.push('-f', 'ba/b', '-x', '--audio-format', fmt, '--audio-quality', '0');
+        if (fmt === 'wav') args.push('--postprocessor-args', 'ExtractAudio:-ar 48000'); // #13: kurgu standardı 48 kHz
       } else if (mode === 'srt' || mode === 'subtitles' || opts.subtitlesOnly) {
         const langs = String(opts.subtitleLangs || s.subtitleLanguages || 'tr,en').trim() || 'tr,en';
         args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', langs, '--convert-subs', 'srt', '--ignore-errors');
@@ -1286,9 +1328,10 @@ class DownloadEngine {
         } else if (container && container !== 'original') {
           args.push('-S', 'res,fps', '--merge-output-format', container);
         }
-        if (opts.includeSubtitles) {
+        if (opts.includeSubtitles || s.embedSubtitles) {
           const langs = String(opts.subtitleLangs || s.subtitleLanguages || 'tr,en').trim() || 'tr,en';
           args.push('--write-subs', '--write-auto-subs', '--sub-langs', langs, '--convert-subs', 'srt');
+          if (s.embedSubtitles && container !== 'original') args.push('--embed-subs'); // #13: ayar artık geçiriliyor
         }
       }
 
@@ -1299,7 +1342,7 @@ class DownloadEngine {
       args.push(item.url);
 
       const proc = spawn(ytdlp, args, { windowsHide: true, env: this.tools.getEnv() });
-      this.activeControllers.set(item.id, { abort: () => { try { proc.kill(); } catch {} }, kind: 'ytdlp' });
+      this.activeControllers.set(item.id, { abort: () => killTree(proc), kind: 'ytdlp' });
 
       let stderrBuf = '';
       const parseLine = (line) => {
@@ -1354,9 +1397,11 @@ class DownloadEngine {
             const u = pctMatch[3].toUpperCase();
             const mult = u.startsWith('G') ? 1024 ** 3 : u.startsWith('M') ? 1024 ** 2 : 1024;
             item.total = Math.round(val * mult);
+            item.sizeUnknown = false;
             item.received = Math.round((pct / 100) * item.total);
           } else {
             item.total = 1000;
+            item.sizeUnknown = true; // #18: yalnızca yüzde bilinir; arayüz "1000 B" göstermez
             item.received = Math.round(pct * 10);
           }
         }
@@ -1409,7 +1454,7 @@ class DownloadEngine {
       item.state !== 'paused' && item.state !== 'cancelled') {
       item.log += '\n[info] Retrying with IPv4 (-4) and cleared cache (--rm-cache-dir)…\n';
       if (isYouTubeUrl(item.url) && s.autoUpdateYtDlp !== false && this.tools.binDir &&
-          path.dirname(ytdlp) === this.tools.binDir && Date.now()-fs.statSync(ytdlp).mtimeMs > 86400000) {
+          path.dirname(ytdlp) === this.tools.binDir && (() => { try { return Date.now() - fs.statSync(ytdlp).mtimeMs > 86400000; } catch { return true; } })()) {
         try { ytdlp = await this.tools.installTool('yt-dlp'); }
         catch (e) { item.log += '[OER] yt-dlp update failed: '+e.message+'\n'; }
       }
@@ -1508,7 +1553,7 @@ class DownloadEngine {
           }
           try {
             if (!convOk) throw new Error('FFmpeg');
-            fs.renameSync(tmpOut,item.filePath);
+            renameWithRetrySync(tmpOut, item.filePath); // #17: Defender/Explorer kilidine karşı yeniden deneme
             item.log += '[OER] MP4 uyumluluğu tamamlandı (H.264/AAC).\n';
           } catch (e) {
             try { fs.unlinkSync(tmpOut); } catch {}
@@ -1561,7 +1606,7 @@ class DownloadEngine {
     this.onUpdate(true);
 
     const proc = spawn(galleryDl, args, { windowsHide: true, env: this.tools.getEnv() });
-    this.activeControllers.set(item.id, { abort: () => { try { proc.kill(); } catch {} }, kind: 'gallery-dl' });
+    this.activeControllers.set(item.id, { abort: () => killTree(proc), kind: 'gallery-dl' });
 
     let stderrBuf = '';
     let count = 0;
@@ -1628,7 +1673,7 @@ class DownloadEngine {
 
     const args = ['--dir', outDir, '--seed-time=0', '--summary-interval=1', '--console-log-level=notice', item.url];
     const proc = spawn(aria2c, args, { windowsHide: true, env: this.tools.getEnv() });
-    this.activeControllers.set(item.id, { abort: () => { try { proc.kill(); } catch {} }, kind: 'aria2c' });
+    this.activeControllers.set(item.id, { abort: () => killTree(proc), kind: 'aria2c' });
 
     let stderrBuf = '';
     const parse = (line) => {
@@ -1637,6 +1682,7 @@ class DownloadEngine {
       const pct = line.match(/\((\d+)%\)/);
       if (pct) {
         item.total = 1000;
+        item.sizeUnknown = true;
         item.received = parseInt(pct[1], 10) * 10;
       }
       const dl = line.match(/DL:([\d.]+)(KiB|MiB|GiB|B)/i);
@@ -1657,6 +1703,11 @@ class DownloadEngine {
       item.stage = '';
       if (code === 0) {
         item.state = 'completed';
+        // #18: Tamamlanınca gerçek dosya boyutu okunur
+        try {
+          const st = item.filePath && fs.statSync(item.filePath);
+          if (st && st.size > 0) { item.total = st.size; item.sizeUnknown = false; }
+        } catch {}
         item.total = item.total || 1000;
         item.received = item.total;
         this.onUpdate(true);
@@ -1694,7 +1745,7 @@ class DownloadEngine {
     if (format === 'mp3') {
       ffArgs.push('-vn', '-c:a', 'libmp3lame', '-b:a', '320k');
     } else if (format === 'wav') {
-      ffArgs.push('-vn', '-c:a', 'pcm_s16le');
+      ffArgs.push('-vn', '-c:a', 'pcm_s16le', '-ar', '48000');
     } else if (format === 'm4a') {
       ffArgs.push('-vn', '-c:a', 'aac', '-b:a', '256k');
     } else if (format === 'mp4_edit') {

@@ -65,7 +65,7 @@ const I18N = {
     openExtFolder: 'Eklenti Klasörünü Aç',
     secEngines: 'Video, Ses & Sosyal Medya Motorları',
     enginesHint: 'YouTube, Instagram ve 10+ platform için motorlar ilk indirmede otomatik kurulur veya aşağıdan tek tıkla güncellenebilir.',
-    secVideoDefaults: 'Varsayılan Video Ayarları', defaultContainer: 'Kapsayıcı Format', defaultQuality: 'Varsayılan Çözünürlük',
+    secVideoDefaults: 'Varsayılan Video Ayarları', defaultContainer: 'Kapsayıcı Format', defaultQuality: 'Varsayılan Çözünürlük', subtitleLangsLabel: 'Altyazı Dilleri',
     secFeedback: 'Geri Bildirim & Hata Raporu', fbType: 'Konu Türü', fbSubject: 'Başlık', fbMessage: 'Açıklama', fbSend: 'Raporu Gönder (GitHub Issues)',
     close: 'Kapat', save: 'Kaydet',
     states: { queued: 'Eklendi', probing: 'Bağlanıyor', downloading: 'İndiriliyor', paused: 'Duraklatıldı', completed: 'Tamamlandı', failed: 'Hata', cancelled: 'İptal' },
@@ -124,7 +124,7 @@ const I18N = {
     openExtFolder: 'Open Extension Folder',
     secEngines: 'Video, Audio & Social Media Engines',
     enginesHint: 'Engines for YouTube, Instagram and 10+ platforms auto-install on first download or can be installed/updated below.',
-    secVideoDefaults: 'Default Video Settings', defaultContainer: 'Container Format', defaultQuality: 'Default Resolution',
+    secVideoDefaults: 'Default Video Settings', defaultContainer: 'Container Format', defaultQuality: 'Default Resolution', subtitleLangsLabel: 'Subtitle Languages',
     secFeedback: 'Feedback & Bug Report', fbType: 'Category', fbSubject: 'Subject', fbMessage: 'Description', fbSend: 'Submit Report (GitHub Issues)',
     close: 'Close', save: 'Save',
     states: { queued: 'Added', probing: 'Connecting', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Error', cancelled: 'Cancelled' },
@@ -322,9 +322,10 @@ function render(state) {
     const tbody = document.getElementById('downloadTbody');
     tbody.innerHTML = filtered.map((item) => {
       const cat = item.category || 'other';
-      const sizeTxt = item.total > 0 && !(item.kind === 'video' && item.total === 1000)
+      const unknown = item.sizeUnknown || (item.total === 1000 && ['video', 'torrent', 'instagram'].includes(item.kind));
+      const sizeTxt = item.total > 0 && !unknown
         ? fmtBytes(item.total)
-        : (item.received > 0 && !(item.kind === 'video' && item.total === 1000) ? fmtBytes(item.received) : '—');
+        : (item.received > 0 && !unknown ? fmtBytes(item.received) : '—');
       const showBar = ['downloading', 'paused', 'probing'].includes(item.state);
       const speedTxt = item.state === 'downloading' && item.speed > 0 ? fmtSpeed(item.speed) : '';
       const etaTxt = item.state === 'downloading' ? fmtDuration(item.eta) : '';
@@ -378,7 +379,8 @@ function renderSystemBanners(state, lang) {
   const upd = state.update || {};
   const updEl = document.getElementById('updateBanner');
   const updBtn = document.getElementById('installUpdateNowBtn');
-  if (state.settings?.autoUpdateApp === false && !updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready' || upd.status === 'installing')) {
+  // #10: Bant otomatik güncelleme açıkken de görünür (hazır güncelleme ne zaman kurulacak, kullanıcı bilir)
+  if (!updateBannerDismissed && (upd.status === 'downloading' || upd.status === 'ready' || upd.status === 'installing')) {
     updEl.hidden = false;
     if (upd.status === 'downloading') {
       document.getElementById('updateBannerText').textContent = tr
@@ -397,9 +399,10 @@ function renderSystemBanners(state, lang) {
       updBtn.disabled = false;
       updBtn.hidden = false;
     } else {
+      const auto = state.settings?.autoUpdateApp !== false;
       document.getElementById('updateBannerText').textContent = tr
-        ? `✓ OER Download Manager v${upd.latestVersion} arka planda indirildi ve SHA-256 doğrulandı.`
-        : `✓ OER Download Manager v${upd.latestVersion} downloaded & SHA-256 verified.`;
+        ? `✓ OER Download Manager v${upd.latestVersion} arka planda indirildi ve SHA-256 doğrulandı.${auto ? ' İndirmeler bitince ve pencere kullanılmıyorken otomatik kurulacak.' : ''}`
+        : `✓ OER Download Manager v${upd.latestVersion} downloaded & SHA-256 verified.${auto ? ' It installs automatically when downloads finish and the window is idle.' : ''}`;
       updBtn.disabled = false;
       updBtn.hidden = false;
     }
@@ -576,8 +579,8 @@ function renderDetailModal() {
   document.getElementById('detailGrid').innerHTML = `
     <div class="info-k">URL</div><div class="info-v" title="${esc(item.url)}">${esc(item.url)}</div>
     <div class="info-k">${tr ? 'Durum' : 'Status'}</div><div class="info-v ${item.state === 'failed' ? 'err' : ''}">${esc(statusTextFor(item, dict))}</div>
-    <div class="info-k">${tr ? 'Dosya boyutu' : 'File size'}</div><div class="info-v">${item.total > 0 ? fmtBytes(item.total) : (tr ? 'Bilinmiyor' : 'Unknown')}</div>
-    <div class="info-k">${tr ? 'İndirilen' : 'Downloaded'}</div><div class="info-v">${fmtBytes(item.received)} (${pct}%)</div>
+    <div class="info-k">${tr ? 'Dosya boyutu' : 'File size'}</div><div class="info-v">${item.total > 0 && !item.sizeUnknown ? fmtBytes(item.total) : (tr ? 'Bilinmiyor' : 'Unknown')}</div>
+    <div class="info-k">${tr ? 'İndirilen' : 'Downloaded'}</div><div class="info-v">${item.sizeUnknown ? `${pct}%` : `${fmtBytes(item.received)} (${pct}%)`}</div>
     <div class="info-k">${tr ? 'Aktarım hızı' : 'Transfer rate'}</div><div class="info-v">${item.state === 'downloading' ? fmtSpeed(item.speed) : '—'}</div>
     <div class="info-k">${tr ? 'Kalan süre' : 'Time left'}</div><div class="info-v">${item.state === 'downloading' ? (fmtDuration(item.eta) || '—') : '—'}</div>
     <div class="info-k">${tr ? 'Devam desteği' : 'Resume'}</div><div class="info-v">${esc(resumeLabel)}</div>
@@ -876,6 +879,8 @@ function openSettingsModal() {
   document.getElementById('customExtsInput').value = s.customExtensions || '';
   document.getElementById('videoContainerSelect').value = s.videoContainer || 'mp4';
   document.getElementById('videoMaxHeightSelect').value = String(s.videoMaxHeight ?? 1080);
+  const subIn = document.getElementById('subtitleLangsInput');
+  if (subIn) subIn.value = s.subtitleLanguages || 'tr,en';
 
   settingsModal.classList.add('open');
 }
@@ -965,6 +970,12 @@ async function openBrowserWizard(singleBrowserId = null) {
   await window.oer.prepareBrowserExt(wizardBrowsers[0].id);
   renderWizard();
 }
+
+// #19: Sihirbaz ✕ düğmesi ve Esc ile kapatılabilir
+document.getElementById('wizCloseBtn')?.addEventListener('click', () => closeBrowserWizard());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && wizardModal.classList.contains('open')) closeBrowserWizard();
+});
 
 function closeBrowserWizard() {
   wizardModal.classList.remove('open');
@@ -1168,7 +1179,8 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
     captureGroupIDs,
     customExtensions: document.getElementById('customExtsInput').value.trim(),
     videoContainer: document.getElementById('videoContainerSelect').value,
-    videoMaxHeight: parseInt(document.getElementById('videoMaxHeightSelect').value, 10) || 0
+    videoMaxHeight: parseInt(document.getElementById('videoMaxHeightSelect').value, 10) || 0,
+    subtitleLanguages: (document.getElementById('subtitleLangsInput')?.value || 'tr,en').replace(/[^a-zA-Z,\-]/g, '') || 'tr,en'
   });
   settingsModal.classList.remove('open');
 });

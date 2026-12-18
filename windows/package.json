@@ -1,14 +1,14 @@
 {
   "name": "oer-download-manager",
   "productName": "OER Download Manager",
-  "version": "1.3.13",
+  "version": "1.4.0",
   "description": "OER Download Manager — macOS & Windows hızlı çok parçalı indirme ve sosyal medya (YouTube, Instagram, 10+ platform) yöneticisi",
   "author": "Okan Erdağı",
   "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/updater.test.js && node tests/release.test.js && node tests/downloadEngine.test.js",
+    "test": "node tests/bridgeSecurity.test.js && node tests/updater.test.js && node tests/release.test.js && node tests/downloadEngine.test.js",
     "build:win": "electron-builder --win nsis portable"
   },
   "devDependencies": {
@@ -23,6 +23,7 @@
     },
     "files": [
       "main.js",
+      "bridgeSecurity.js",
       "preload.js",
       "renderer.js",
       "index.html",
@@ -35,12 +36,16 @@
       {
         "from": "../Extension",
         "to": "ChromeExtension",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../docs/kurulum",
         "to": "Kurulum Rehberi",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
@@ -48,11 +53,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },

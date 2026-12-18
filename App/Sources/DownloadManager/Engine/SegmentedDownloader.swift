@@ -540,7 +540,25 @@ final class SegmentedDownloader: NSObject, URLSessionDataDelegate {
         let expected = Double(rateWindowBytes) / limitBytes
         if expected > elapsed {
             let delay = min(0.8, expected - elapsed)
-            if delay > 0.01 { Thread.sleep(forTimeInterval: delay) }
+            // #16: Seri kuyrukta Thread.sleep yok; görevler kısa süre askıya alınır, duraklat/iptal anında işler
+            if delay > 0.01 && !rateSuspended { suspendForRateLimit(delay) }
+        }
+    }
+
+    private var rateSuspended = false
+
+    private func suspendForRateLimit(_ delay: TimeInterval) {
+        let tasks = segmentTasks.values.map { $0.task } + [singleTask].compactMap { $0 }
+        guard !tasks.isEmpty else { return }
+        rateSuspended = true
+        tasks.forEach { $0.suspend() }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.delegateQueue.addOperation { [weak self] in
+                guard let self else { return }
+                self.rateSuspended = false
+                guard !self.stopped, !self.finished else { return }
+                tasks.forEach { if $0.state == .suspended { $0.resume() } }
+            }
         }
     }
 

@@ -14,8 +14,14 @@ final class UpdateChecker: ObservableObject {
             ? "oerium/OER-Downlaod-Menager"
             : configured
     }
+    /// Uçtan uca test için yalnızca yerel (127.0.0.1) yayın beslemesi kabul edilir; aksi halde GitHub.
+    static var testFeed: String? {
+        guard let f = ProcessInfo.processInfo.environment["OER_UPDATE_FEED"], f.hasPrefix("http://127.0.0.1:") else { return nil }
+        return f.hasSuffix("/") ? String(f.dropLast()) : f
+    }
+    static var feedBase: String { testFeed ?? "https://github.com/\(repo)" }
     static var releasesPage: URL {
-        URL(string: "https://github.com/\(repo)/releases/latest") ?? URL(string: "https://github.com")!
+        URL(string: "\(feedBase)/releases/latest") ?? URL(string: "https://github.com")!
     }
 
     @Published var latestVersion: String?
@@ -25,6 +31,7 @@ final class UpdateChecker: ObservableObject {
     @Published var lastError: String?
 
     private var timer: Timer?
+    private var waitNoticeShown = false
     private weak var store: DownloadStore?
     private weak var settings: AppSettings?
 
@@ -35,7 +42,7 @@ final class UpdateChecker: ObservableObject {
     func start(store: DownloadStore, settings: AppSettings) {
         self.store = store
         self.settings = settings
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.checkIfDue() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Self.testFeed != nil ? 2 : 6)) { [weak self] in self?.checkIfDue() }
         timer = Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
     }
 
@@ -63,8 +70,25 @@ final class UpdateChecker: ObservableObject {
         req.setValue("OER-Download-Manager/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
-        URLSession.shared.dataTask(with: req) { [weak self] _, resp, error in
+        URLSession.shared.dataTask(with: req) { [weak self] _, headResp, headError in
             guard let self else { return }
+            // #14: Bazı ağlar/proxy'ler HEAD'i reddeder; yönlendirme okunamazsa GET ile yeniden denenir
+            let headOK = headError == nil && (headResp?.url?.path.contains("/releases/tag/") ?? false)
+            if headOK {
+                self.handleLatest(resp: headResp, error: headError, interactive: interactive)
+            } else {
+                var getReq = URLRequest(url: Self.releasesPage, timeoutInterval: 20)
+                getReq.setValue("OER-Download-Manager/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+                getReq.cachePolicy = .reloadIgnoringLocalCacheData
+                URLSession.shared.dataTask(with: getReq) { _, resp, error in
+                    self.handleLatest(resp: resp, error: error, interactive: interactive)
+                }.resume()
+            }
+        }.resume()
+    }
+
+    private func handleLatest(resp: URLResponse?, error: Error?, interactive: Bool) {
+        do {
             if let error {
                 DispatchQueue.main.async {
                     self.checking = false
@@ -90,7 +114,7 @@ final class UpdateChecker: ObservableObject {
                 // GitHub Releases normalizes spaces in uploaded asset filenames to dots (".")
                 let ghZipName = zipName?.replacingOccurrences(of: " ", with: ".")
                 let encoded = ghZipName?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
-                let zipURL = encoded.flatMap { URL(string: "https://github.com/\(Self.repo)/releases/download/\(rawTag)/\($0)") }
+                let zipURL = encoded.flatMap { URL(string: "\(Self.feedBase)/releases/download/\(rawTag)/\($0)") }
                 DispatchQueue.main.async {
                     self.checking = false
                     self.lastCheck = Date()
@@ -110,7 +134,7 @@ final class UpdateChecker: ObservableObject {
             }
 
             if Self.isNewer(version, than: Self.currentVersion),
-               let shaURL = URL(string: "https://github.com/\(Self.repo)/releases/download/\(rawTag)/SHA256SUMS.txt") {
+               let shaURL = URL(string: "\(Self.feedBase)/releases/download/\(rawTag)/SHA256SUMS.txt") {
                 URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
                     var foundZip: String? = nil
                     var foundSha: String? = nil
@@ -137,7 +161,34 @@ final class UpdateChecker: ObservableObject {
             } else {
                 complete(nil, nil)
             }
-        }.resume()
+        }
+    }
+
+    static let knownBundleIDs: Set<String> = ["com.okanerdagi.oer-download-manager", "com.okanerdagi.oerdownloadmanager"]
+
+    static func sha256(of url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk = h.readData(ofLength: 4 * 1024 * 1024)
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func run(_ path: String, _ args: [String]) -> (status: Int32, out: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
     static func isNewer(_ a: String, than b: String) -> Bool {
@@ -196,21 +247,32 @@ final class UpdateChecker: ObservableObject {
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 return fail("HTTP \(http.statusCode) (\(zipURL.lastPathComponent))")
             }
-            guard let tmpZip, let data = try? Data(contentsOf: tmpZip) else {
+            guard let tmpZip else {
                 return fail(s.L("Güncelleme dosyası okunamadı.", "Could not read update archive."))
             }
-            do { let expected = expectedSHA256
-                let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                if actual.lowercased() != expected.lowercased() {
-                    return fail(s.L("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle güncelleme iptal edildi.", "SHA-256 verification failed! Update aborted."))
-                }
+            // Akış halinde SHA-256 (büyük arşivde bellek şişmez)
+            guard let actual = Self.sha256(of: tmpZip), actual.lowercased() == expectedSHA256.lowercased() else {
+                return fail(s.L("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle güncelleme iptal edildi.", "SHA-256 verification failed! Update aborted."))
             }
 
-            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("oer-dm-upd-\(UUID().uuidString)")
+            // #2: Hazırlık klasörü uygulamayla AYNI diskte açılır; RENAME_SWAP farklı disklerde EXDEV vermez
+            let fmgr = FileManager.default
+            let baseStage = (try? fmgr.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                           appropriateFor: Bundle.main.bundleURL, create: true)) ?? fmgr.temporaryDirectory
+            let stageDir = baseStage.appendingPathComponent("oer-dm-upd-\(UUID().uuidString)")
             do {
-                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                try fmgr.createDirectory(at: stageDir, withIntermediateDirectories: true)
                 var queued = false
-                defer { if !queued { try? FileManager.default.removeItem(at: stageDir) } }
+                defer { if !queued { try? fmgr.removeItem(at: stageDir) } }
+
+                // Zip-Slip: tüm girdiler tek bir .app altında ve göreli olmalı
+                let listing = Self.run("/usr/bin/zipinfo", ["-1", tmpZip.path])
+                let entries = listing.out.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("__MACOSX/") }
+                guard listing.status == 0, let top = entries.first?.split(separator: "/").first.map(String.init), top.hasSuffix(".app"),
+                      entries.allSatisfy({ !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") && ($0 == top || $0.hasPrefix(top + "/")) }) else {
+                    return fail(s.L("Güncelleme arşivi güvenlik denetiminden geçemedi.", "Update archive failed the safety check."))
+                }
+
                 let ditto = Process()
                 ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
                 ditto.arguments = ["-x", "-k", tmpZip.path, stageDir.path]
@@ -220,7 +282,7 @@ final class UpdateChecker: ObservableObject {
                     return fail(s.L("Güncelleme arşivi açılamadı.", "Could not extract update archive."))
                 }
 
-                let contents = try FileManager.default.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil)
+                let contents = try fmgr.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil)
                 guard let newApp = contents.first(where: { $0.pathExtension == "app" }) else {
                     return fail(s.L("Arşiv içinde .app paketi bulunamadı.", "No .app bundle found in archive."))
                 }
@@ -235,7 +297,9 @@ final class UpdateChecker: ObservableObject {
                     return fail(s.L("Güncelleme paketi imza doğrulamasından geçemedi.", "Update bundle failed signature verification."))
                 }
 
-                guard let bundle = Bundle(url: newApp), bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+                // #3: Xcode ve CI derlemeleri arasındaki eski kimlik farkı güncellemeyi engellemez (iki bilinen kimlik)
+                guard let bundle = Bundle(url: newApp), let newID = bundle.bundleIdentifier,
+                      newID == Bundle.main.bundleIdentifier || (Self.knownBundleIDs.contains(newID) && Self.knownBundleIDs.contains(Bundle.main.bundleIdentifier ?? "")),
                       let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                       zipURL.lastPathComponent == "OER.Download.Manager.\(version).zip",
                       Self.isNewer(version, than: Self.currentVersion) else { return fail("Invalid update identity") }
@@ -256,9 +320,20 @@ final class UpdateChecker: ObservableObject {
             try? fm.removeItem(at: stage)
             return
         }
-        if store?.items.contains(where: { $0.state.isActive || $0.state == .queued }) != false ||
-            ToolInstaller.shared.busy || VideoDownloader.activeConversions > 0 ||
-            (!interactive && (NSApp.isActive || NSApp.modalWindow != nil)) {
+        let busyWithWork = store?.items.contains(where: { $0.state.isActive || $0.state == .queued }) != false ||
+            ToolInstaller.shared.busy || VideoDownloader.activeConversions > 0
+        // #14: Elle "Şimdi Güncelle" denildiğinde iş sürüyorsa kullanıcı bir kez bilgilendirilir (sessiz 30 sn döngüsü yok)
+        if interactive && busyWithWork && !waitNoticeShown {
+            waitNoticeShown = true
+            let s = AppSettings.shared
+            let alert = NSAlert()
+            alert.messageText = s.L("Güncelleme hazır", "Update ready")
+            alert.informativeText = s.L("Süren indirme/dönüştürme işleri bitince yeni sürüm otomatik kurulacak ve uygulama yeniden açılacak.",
+                                        "The new version will install automatically and relaunch as soon as the running downloads/conversions finish.")
+            alert.addButton(withTitle: s.L("Tamam", "OK"))
+            alert.runModal()
+        }
+        if busyWithWork || (!interactive && (NSApp.isActive || NSApp.modalWindow != nil)) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
                 self.applyWhenIdle(staged, stage: stage, interactive: interactive)
             }

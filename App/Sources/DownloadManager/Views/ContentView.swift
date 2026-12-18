@@ -151,7 +151,7 @@ struct ContentView: View {
                     Text(compactTitle ? "OER DM" : "OER Download Manager")
                         .font(.system(size: 13.5, weight: .bold))
                         .lineLimit(1)
-                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.1")")
+                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)

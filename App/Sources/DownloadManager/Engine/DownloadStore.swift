@@ -931,6 +931,10 @@ final class DownloadStore: ObservableObject {
                     onProcess: { [weak self] proc in
                         self?.videoProcesses[id] = proc
                     },
+                    shouldContinue: { [weak self] in
+                        guard let self, let idx = self.index(of: id) else { return false }
+                        return self.items[idx].state == .downloading
+                    },
                     onProgress: { [weak self] pct, label in
                         guard let self, let idx = self.index(of: id), self.items[idx].state == .downloading else { return }
                         self.items[idx].stage = self.settings.L(
