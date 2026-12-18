@@ -67,11 +67,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - name: Test portable update, modified package and cancellation
-        run: node windows/worker.test.cjs
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      - name: Test portable update, modified package and cancellation
+        run: node windows/worker.test.cjs
       - name: Testler ve kurulum paketleri
         working-directory: windows
         shell: bash
