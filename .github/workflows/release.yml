@@ -67,6 +67,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
+      - name: Test portable update, modified package and cancellation
+        run: node windows/worker.test.cjs
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -78,6 +80,14 @@ jobs:
           npm test
           npm run build:win -- --publish never
           ls -lh dist/
+      - name: Verify silent NSIS setup and installed product version
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $packages = @(Get-ChildItem -Path dist -Filter '*Setup*.exe')
+          if ($packages.Count -ne 1) { throw 'Expected one setup executable' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          node worker.test.cjs $packages[0].FullName $version
       - uses: actions/upload-artifact@v6
         with:
           name: windows-release
@@ -111,10 +121,23 @@ jobs:
         with:
           target_commitish: ${{ github.sha }}
           name: OER Download Manager ${{ needs.check.outputs.version }} (macOS & Windows)
+          draft: true
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
             macOS Universal ve Windows x64. Güncellemeler arka planda indirilir, SHA-256 ile doğrulanır ve indirme/dönüştürme işleri bittiğinde otomatik kurulur.
           files: release-assets/*
+      - name: Verify uploaded artifacts before publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft | grep -qx true
+          gh release download "$GITHUB_REF_NAME" --dir verified
+          diff -rq release-assets verified
+          (cd verified && sha256sum -c SHA256SUMS.txt)
+          gh release edit "$GITHUB_REF_NAME" --draft=false
       - name: Eski sürümleri temizle (son 5 sürüm korunur)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

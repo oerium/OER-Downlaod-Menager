@@ -231,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPresence.shared.finishLaunch()
+        UpdateExchange.confirmStartup()
         LoginItem.registerByDefaultIfNeeded()
         DispatchQueue.global(qos: .utility).async { NativeHostRegistry.register() }
         if AppSettings.shared.onboardingDone {
@@ -294,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) {
         Self.sharedStore?.shutdown()
+        UpdateChecker.shared.applyOnQuit()
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

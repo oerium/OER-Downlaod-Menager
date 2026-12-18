@@ -16,8 +16,12 @@ final class UpdateChecker: ObservableObject {
     }
     /// Uçtan uca test için yalnızca yerel (127.0.0.1) yayın beslemesi kabul edilir; aksi halde GitHub.
     static var testFeed: String? {
+        #if OTA_TEST
         guard let f = ProcessInfo.processInfo.environment["OER_UPDATE_FEED"], f.hasPrefix("http://127.0.0.1:") else { return nil }
         return f.hasSuffix("/") ? String(f.dropLast()) : f
+        #else
+        return nil
+        #endif
     }
     static var feedBase: String { testFeed ?? "https://github.com/\(repo)" }
     static var releasesPage: URL {
@@ -135,19 +139,19 @@ final class UpdateChecker: ObservableObject {
 
             if Self.isNewer(version, than: Self.currentVersion),
                let shaURL = URL(string: "\(Self.feedBase)/releases/download/\(rawTag)/SHA256SUMS.txt") {
-                URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
+                URLSession.shared.dataTask(with: shaURL) { shaData, response, _ in
                     var foundZip: String? = nil
                     var foundSha: String? = nil
-                    if let shaData, let text = String(data: shaData, encoding: .utf8) {
+                    if (response as? HTTPURLResponse)?.statusCode == 200, let shaData, shaData.count <= 262144, let text = String(data: shaData, encoding: .utf8) {
                         for line in text.split(whereSeparator: \.isNewline) {
                             let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                             if parts.count == 2 {
-                                let fname = parts[1].replacingOccurrences(of: "*", with: "")
+                                let fname = parts[1].hasPrefix("*") ? String(parts[1].dropFirst()) : parts[1]
                                 if fname.replacingOccurrences(of: " ", with: ".") == "OER.Download.Manager.\(version).zip",
                                    parts[0].count == 64, parts[0].allSatisfy({ $0.isHexDigit }) {
+                                    guard foundZip == nil else { complete(nil, nil); return }
                                     foundSha = parts[0]
                                     foundZip = fname
-                                    break
                                 }
                             }
                         }
@@ -305,6 +309,7 @@ final class UpdateChecker: ObservableObject {
                       Self.isNewer(version, than: Self.currentVersion) else { return fail("Invalid update identity") }
                 queued = true
                 DispatchQueue.main.async {
+                    self.pending = (newApp, version)
                     self.applyWhenIdle(newApp, stage: stageDir, interactive: interactive)
                 }
             } catch {
@@ -313,10 +318,22 @@ final class UpdateChecker: ObservableObject {
         }.resume()
     }
 
+    private var pending: (app: URL, version: String)?
+
+    func applyOnQuit() {
+        guard settings?.checkForUpdates == true, let job = pending else { return }
+        do {
+            try UpdateExchange.schedule(job.app, version: job.version, relaunch: false)
+            pending = nil
+        } catch { UpdateExchange.log(error.localizedDescription) }
+    }
+
     private func applyWhenIdle(_ staged: URL, stage: URL, interactive: Bool) {
+        guard let job = pending, job.app == staged else { return }
         let fm = FileManager.default
         if !interactive && settings?.checkForUpdates != true {
             installing = false
+            pending = nil
             try? fm.removeItem(at: stage)
             return
         }
@@ -343,37 +360,20 @@ final class UpdateChecker: ObservableObject {
         catch {
             lastError = error.localizedDescription
             installing = false
+            pending = nil
             try? fm.removeItem(at: stage)
             return
         }
-        let current = Bundle.main.bundleURL
-        // Atomic exchange on the same volume. No deletion or privilege escalation.
-        guard renamex_np(staged.path, current.path, UInt32(RENAME_SWAP)) == 0 else {
-            lastError = "Uygulama değiştirilemedi. Yazma iznini ve disk konumunu kontrol edin."
+        do {
+            try UpdateExchange.schedule(staged, version: job.version, relaunch: true)
+            pending = nil
+            NSApp.terminate(nil)
+        } catch {
             installing = false
+            pending = nil
             try? fm.removeItem(at: stage)
+            lastError = error.localizedDescription
             if interactive { showNoUpdate(error: lastError) }
-            return
-        }
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        config.activates = interactive
-        if !interactive { config.arguments = ["--oer-updated"] }
-        AppCore.shared.server.stopForUpdate()
-        NSWorkspace.shared.openApplication(at: current, configuration: config) { app, error in
-            DispatchQueue.main.async {
-                if app != nil && error == nil {
-                    try? fm.removeItem(at: stage)
-                    NSApp.terminate(nil)
-                } else {
-                    if renamex_np(staged.path, current.path, UInt32(RENAME_SWAP)) == 0 {
-                        try? fm.removeItem(at: stage)
-                    }
-                    AppCore.shared.server.start()
-                    self.lastError = error?.localizedDescription ?? "Update launch failed"
-                    self.installing = false
-                }
-            }
         }
     }
 
@@ -393,5 +393,136 @@ final class UpdateChecker: ObservableObject {
         alert.addButton(withTitle: s.L("Tamam", "OK"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+}
+
+// The helper runs from this bundle before AppKit starts. It rechecks the candidate after the original process exits.
+enum UpdateExchange {
+    private static let fm = FileManager.default
+    private static var target: URL { Bundle.main.bundleURL }
+    private static var backup: URL {
+        target.deletingLastPathComponent().appendingPathComponent("." + target.lastPathComponent + ".previous")
+    }
+    private static var logDirectory: URL {
+        fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/" + (Bundle.main.bundleIdentifier ?? "OER"))
+    }
+
+    static func log(_ message: String) {
+        try? fm.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        let url = logDirectory.appendingPathComponent("updater.log")
+        let line = Data("\(Date()) \(message)\n".utf8)
+        if let file = try? FileHandle(forWritingTo: url) {
+            defer { try? file.close() }
+            file.seekToEndOfFile()
+            file.write(line)
+        } else { try? line.write(to: url) }
+    }
+
+    static func confirmStartup() {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "--oer-health"), index + 1 < args.count,
+              let token = UUID(uuidString: args[index + 1]) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+            try? version.write(to: logDirectory.appendingPathComponent(token.uuidString), atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static func executableDigest(_ url: URL) throws -> String {
+        let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
+        return Data(SHA256.hash(data: bytes)).base64EncodedString()
+    }
+
+    static func schedule(_ next: URL, version: String, relaunch: Bool) throws {
+        guard let executable = Bundle(url: next)?.executableURL else { throw CocoaError(.fileNoSuchFile) }
+        let digest = try executableDigest(executable)
+        let child = Process()
+        child.executableURL = Bundle.main.executableURL
+        child.arguments = ["--oer-exchange", String(getpid()), next.path, version, relaunch ? "1" : "0", digest]
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        try child.run()
+        log("Scheduled \(version)")
+    }
+
+    private static func openApp(_ token: UUID) -> Bool {
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-g", "-n", target.path, "--args", "--oer-health", token.uuidString]
+        do { try open.run() } catch { return false }
+        open.waitUntilExit()
+        return open.terminationStatus == 0
+    }
+
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard args.dropFirst().first == "--oer-exchange" else { return }
+        guard args.count == 7, let pid = Int32(args[2]), pid > 1 else { exit(1) }
+        let next = URL(fileURLWithPath: args[3])
+        let version = args[4]
+        for _ in 0..<300 {
+            if kill(pid, 0) != 0 { break }
+            usleep(200000)
+        }
+        guard kill(pid, 0) != 0, errno == ESRCH else { log("Exit timeout"); exit(1) }
+        guard let bundle = Bundle(url: next), next.pathExtension == "app",
+              let executable = bundle.executableURL, (try? executableDigest(executable)) == args[6],
+              let newID = bundle.bundleIdentifier, let oldID = Bundle.main.bundleIdentifier,
+              newID == oldID || (UpdateChecker.knownBundleIDs.contains(newID) && UpdateChecker.knownBundleIDs.contains(oldID)),
+              bundle.infoDictionary?["CFBundleShortVersionString"] as? String == version,
+              let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              version.compare(current, options: .numeric) == .orderedDescending else {
+            log("Identity mismatch"); exit(1)
+        }
+        let verify = Process()
+        verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        verify.arguments = ["--verify", "--deep", "--strict", next.path]
+        do { try verify.run() } catch { log(error.localizedDescription); exit(1) }
+        verify.waitUntilExit()
+        guard verify.terminationStatus == 0,
+              renamex_np(next.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
+            log("Exchange failed \(errno)")
+            if args[5] == "1" { _ = openApp(UUID()) }
+            exit(1)
+        }
+        log("Installed \(version)")
+        if args[5] == "1" {
+            let token = UUID()
+            let marker = logDirectory.appendingPathComponent(token.uuidString)
+            if openApp(token) {
+                for _ in 0..<240 {
+                    if (try? String(contentsOf: marker, encoding: .utf8)) == version {
+                        try? fm.removeItem(at: marker)
+                        try? fm.removeItem(at: next)
+                        log("Startup confirmed \(version)")
+                        exit(0)
+                    }
+                    usleep(250000)
+                }
+            }
+            if renamex_np(next.path, target.path, UInt32(RENAME_SWAP)) == 0 {
+                log("Rolled back \(version)")
+                _ = openApp(UUID())
+            } else { log("Recovery copy at \(next.path)") }
+            exit(1)
+        }
+        // Normal quit must stay closed. Preserve the previous build for recovery.
+        do {
+            let saved = backup
+            if fm.fileExists(atPath: saved.path) {
+                guard Bundle(url: saved)?.bundleIdentifier == Bundle.main.bundleIdentifier else {
+                    log("Backup conflict, previous build at \(next.path)")
+                    exit(0)
+                }
+                guard renamex_np(next.path, saved.path, UInt32(RENAME_SWAP)) == 0 else {
+                    log("Previous build at \(next.path)")
+                    exit(0)
+                }
+            } else {
+                try fm.moveItem(at: next, to: saved)
+            }
+            log("Previous build at \(saved.path)")
+        } catch { log("Previous build at \(next.path)") }
+        exit(0)
     }
 }

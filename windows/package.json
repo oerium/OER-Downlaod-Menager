@@ -23,6 +23,8 @@
     },
     "files": [
       "main.js",
+      "apply-update.ps1",
+      "update-worker.cjs",
       "bridgeSecurity.js",
       "preload.js",
       "renderer.js",
