@@ -1046,34 +1046,67 @@ function shouldSkipAutoInstallLoop(version) {
 // Use the standard per-user NSIS installer or atomically exchange a portable file.
 const applyRelease = String.raw`
 $ErrorActionPreference = 'Stop'
+$logFile = $env:OER_LOG_FILE
+function Write-UpdLog($msg) { try { if ($logFile) { $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Add-Content -LiteralPath $logFile -Value "[$ts] $msg" -Encoding UTF8 } } catch {} }
 $exe = $env:OER_APP_EXE
+$installDir = $env:OER_INSTALL_DIR
 $package = $env:OER_INSTALLER
 $target = $exe
 $swapped = $false
 $backup = $exe + '.previous'
 $stage = $exe + '.staged'
+Write-UpdLog "Guncelleme basladi: portable=$($env:OER_PORTABLE) waitPid=$($env:OER_WAIT_PID) exe=$exe"
 $running = Get-Process -Id ([int]$env:OER_WAIT_PID) -ErrorAction SilentlyContinue
-if ($running -and !$running.WaitForExit(30000)) { exit 1 }
+if ($running -and !$running.WaitForExit(30000)) { Write-UpdLog 'Ana surec 30sn icinde kapanmadi'; exit 1 }
+if ($installDir) {
+  Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+Start-Sleep -Milliseconds 1500
 try {
   if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $env:OER_SHA) { throw 'Invalid package' }
   if ($env:OER_PORTABLE -eq '1') {
     Copy-Item -LiteralPath $package -Destination $stage -Force
     if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $env:OER_SHA) { throw 'Invalid copy' }
-    [IO.File]::Replace($stage,$exe,$backup)
+    $replaced = $false
+    for ($j = 0; $j -lt 25; $j++) {
+      try {
+        [IO.File]::Replace($stage,$exe,$backup)
+        $replaced = $true
+        break
+      } catch {
+        Start-Sleep -Milliseconds 500
+      }
+    }
+    if (-not $replaced) { throw 'Portable replace failed after retries' }
     $swapped = $true
+    Write-UpdLog 'Portable guncelleme basarili'
   } else {
     $proc = Start-Process -FilePath $package -ArgumentList '/S' -PassThru -Wait
-    if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
+    $code = if ($null -ne $proc) { $proc.ExitCode } else { -1 }
+    Write-UpdLog "NSIS sessiz kurulum bitti: exitCode=$code"
+    if ($code -ne 0) {
+      Write-UpdLog 'Yonetici yetkisi ile yeniden deneniyor'
+      $proc2 = Start-Process -FilePath $package -ArgumentList '/S' -Verb RunAs -PassThru -Wait
+      $code2 = if ($null -ne $proc2) { $proc2.ExitCode } else { -1 }
+      Write-UpdLog "NSIS RunAs bitti: exitCode=$code2"
+      if ($code2 -ne 0) { throw "Installation failed (exitCode=$code2)" }
+    }
+    Start-Sleep -Milliseconds 1200
     $local = Join-Path $env:LOCALAPPDATA 'Programs\oer-download-manager\OER Download Manager.exe'
-    if (Test-Path -LiteralPath $local) { $target = $local }
+    $candidates = @($local, $exe) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending
+    if ($candidates -and $candidates.Count -gt 0) { $target = $candidates[0] }
+    Write-UpdLog "Hedef exe: $target"
   }
-  if ($env:OER_RELAUNCH -ne '0') { Start-Process -FilePath $target -ArgumentList '--oer-updated' }
+  if ($env:OER_RELAUNCH -ne '0' -and (Test-Path -LiteralPath $target)) { Start-Process -FilePath $target -ArgumentList '--oer-updated' }
 } catch {
+  Write-UpdLog "HATA: $($_.Exception.Message)"
   if ($swapped -and (Test-Path -LiteralPath $backup)) {
     if (Test-Path -LiteralPath $exe) { [IO.File]::Replace($backup,$exe,$null) }
     else { Move-Item -LiteralPath $backup -Destination $exe }
   }
-  if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--oer-updated' }
+  if ($env:OER_RELAUNCH -ne '0' -and (Test-Path -LiteralPath $exe)) { Start-Process -FilePath $exe -ArgumentList '--oer-updated' }
+} finally {
+  if ($PSCommandPath) { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }
 }
 `;
 
@@ -1099,12 +1132,18 @@ async function installReadyUpdateAndQuit(manual = false, { onQuit = false } = {}
     if ((await computeFileSha256(job.file)).toLowerCase() !== job.sha.toLowerCase()) throw new Error('SHA-256 mismatch');
     if (!onQuit && !canInstall(job)) return { ok:false };
     const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+    const targetExe = portable || process.execPath;
+    const installDir = path.dirname(targetExe);
+    const scriptDir = fs.mkdtempSync(path.join(appDataDir, 'upd-'));
+    const scriptPath = path.join(scriptDir, `${crypto.randomBytes(16).toString('hex')}.ps1`);
+    fs.writeFileSync(scriptPath, applyRelease, 'utf8');
     updateState.status = 'installing';
     broadcastState(true);
-    const child = spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',applyRelease],{
+    const child = spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',scriptPath],{
       detached:true, stdio:'ignore', windowsHide:true,
-      env:{...process.env,OER_APP_EXE:portable || process.execPath,OER_WAIT_PID:String(process.pid),
-           OER_INSTALLER:job.file,OER_SHA:job.sha,OER_PORTABLE:portable ? '1':'0',OER_RELAUNCH:onQuit ? '0':'1'}
+      env:{...process.env,OER_APP_EXE:targetExe,OER_INSTALL_DIR:installDir,OER_WAIT_PID:String(process.pid),
+           OER_INSTALLER:job.file,OER_SHA:job.sha,OER_PORTABLE:portable ? '1':'0',OER_RELAUNCH:onQuit ? '0':'1',
+           OER_LOG_FILE:path.join(updatesDir,'updater.log')}
     });
     await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});
     child.unref();
