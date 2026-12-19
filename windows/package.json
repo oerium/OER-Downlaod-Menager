@@ -1,14 +1,14 @@
 {
   "name": "oer-download-manager",
   "productName": "OER Download Manager",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "description": "OER Download Manager — macOS & Windows hızlı çok parçalı indirme ve sosyal medya (YouTube, Instagram, 10+ platform) yöneticisi",
   "author": "Okan Erdağı",
   "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/bridgeSecurity.test.js && node tests/updater.test.js && node tests/release.test.js && node tests/downloadEngine.test.js",
+    "test": "node tests/duplicate.test.js && node tests/bridgeSecurity.test.js && node tests/updater.test.js && node tests/release.test.js && node tests/downloadEngine.test.js",
     "prebuild:win": "node build-updater.cjs",
     "build:win": "electron-builder --win nsis portable"
   },

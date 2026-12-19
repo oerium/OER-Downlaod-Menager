@@ -377,6 +377,9 @@ function render(state) {
 function renderSystemBanners(state, lang) {
   const tr = lang !== 'en';
   const upd = state.update || {};
+  const quickUpdate = document.getElementById('quickUpdate');
+  quickUpdate.disabled = ['checking','downloading','installing'].includes(upd.status);
+  quickUpdate.textContent = quickUpdate.disabled ? (upd.status === 'downloading' ? (upd.progress || 0) + '%' : '…') : tr ? '↻ Güncelle' : '↻ Update';
   const updEl = document.getElementById('updateBanner');
   const updBtn = document.getElementById('installUpdateNowBtn');
   // #10: Bant otomatik güncelleme açıkken de görünür (hazır güncelleme ne zaman kurulacak, kullanıcı bilir)
@@ -945,6 +948,9 @@ document.getElementById('installUpdateNowBtn').addEventListener('click', (e) => 
 document.getElementById('dismissUpdateBtn').addEventListener('click', () => {
   updateBannerDismissed = true;
   document.getElementById('updateBanner').hidden = true;
+});
+document.getElementById('quickUpdate').addEventListener('click', () => {
+  document.getElementById('checkUpdatesSettingsBtn').click();
 });
 document.getElementById('checkUpdatesSettingsBtn').addEventListener('click', () => {
   updateBannerDismissed = false;

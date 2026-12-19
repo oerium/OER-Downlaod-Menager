@@ -129,6 +129,37 @@ final class DownloadStore: ObservableObject {
         items[i] = item
     }
 
+    private func existingDownload(_ req: NewDownloadRequest) -> DownloadItem? {
+        let options = req.mediaOptions ?? MediaDownloadOptions()
+        func key(_ url: URL) -> String {
+            guard req.kind == .video, !options.downloadPlaylist else { return url.absoluteString }
+            let host = url.host?.lowercased() ?? ""
+            let parts = url.pathComponents.dropFirst()
+            var video: String?
+            if host == "youtu.be" { video = parts.first }
+            if ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].contains(host) {
+                if url.path == "/watch" {
+                    video = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
+                } else if ["shorts", "embed", "live"].contains(parts.first ?? "") {
+                    video = parts.dropFirst().first
+                }
+            }
+            if let id = video, id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil {
+                return "youtube:" + id
+            }
+            return url.absoluteString
+        }
+        let wanted = key(req.url)
+        return items.first { item in
+            guard item.kind == req.kind, (item.mediaOptions ?? MediaDownloadOptions()) == options,
+                  key(item.url) == wanted else { return false }
+            if item.state == .completed {
+                return FileManager.default.fileExists(atPath: item.finalPath ?? item.destinationURL.path)
+            }
+            return item.state.isActive || item.state == .queued || item.state == .paused
+        }
+    }
+
     // MARK: - Ekleme
 
     @discardableResult
@@ -136,6 +167,10 @@ final class DownloadStore: ObservableObject {
         var req = req
         if req.url.scheme?.lowercased() == "magnet" { req.kind = .torrent }
         else if InstagramDownloader.isGallerySite(req.url) && req.kind != .video { req.kind = .instagram }
+        if let prior = existingDownload(req) {
+            DetailWindowManager.shared.show(id: prior.id, store: self)
+            return prior
+        }
         var headers = req.extraHeaders
         if let r = req.referer, !r.isEmpty { headers["Referer"] = r }
         if let ua = req.userAgent, !ua.isEmpty { headers["User-Agent"] = ua }

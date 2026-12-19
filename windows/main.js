@@ -818,7 +818,7 @@ function startBridgeServer() {
 
         if (parsed.pathname === '/download') {
           result = engine.addDownload(json);
-          if (result.ok && settings.showDetailOnStart && mainWindow && !mainWindow.isDestroyed()) {
+          if (result.ok && (result.duplicate || settings.showDetailOnStart) && mainWindow && !mainWindow.isDestroyed()) {
             showMainWindow();
             mainWindow.webContents.send('open-detail-modal', result.id);
           }
@@ -1300,7 +1300,7 @@ function createTray() {
 ipcMain.handle('get-state', () => getPublicState());
 ipcMain.handle('add-download', (_, req) => {
   const res = engine.addDownload(req);
-  if (res.ok && settings.showDetailOnStart && mainWindow && !mainWindow.isDestroyed()) {
+  if (res.ok && (res.duplicate || settings.showDetailOnStart) && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('open-detail-modal', res.id);
   }
   return res;

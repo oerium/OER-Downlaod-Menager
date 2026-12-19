@@ -572,6 +572,22 @@ class ToolManager {
   }
 }
 
+// Preserve signed URLs and playlist identity. Collapse only single YouTube videos.
+function downloadKey(url, kind, opts = {}) {
+  let source = url;
+  if (kind === 'video' && !opts.downloadPlaylist) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    const id = host === 'youtu.be' ? u.pathname.slice(1) :
+      host === 'youtube.com' ? (u.pathname === '/watch' ? u.searchParams.get('v') :
+        u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]) : null;
+    if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) source = 'youtube:' + id;
+  }
+  const settings = Object.keys(opts).sort().map(k => [k, opts[k]]);
+  return JSON.stringify([source, kind, settings]);
+}
+
 class DownloadEngine {
   constructor({ settingsGetter, toolManager, savedCookiesGetter, onUpdate, onComplete }) {
     this.getSettings = settingsGetter;
@@ -668,6 +684,15 @@ class DownloadEngine {
       kind = 'instagram'; // gallery-dl motoru
     } else if (['video', 'audio', 'mp3', 'wav', 'm4a', 'srt', 'subtitles', 'thumbnail'].includes(mode) || (mode === 'auto' && isSocialUrl(rawUrl))) {
       kind = 'video';
+    }
+
+    if (!req.isAppUpdate) {
+      const key = downloadKey(rawUrl, kind, opts);
+      const prior = this.downloads.find(d => !d.isAppUpdate && d.kind === kind &&
+        (['queued','probing','downloading','paused'].includes(d.state) ||
+          (d.state === 'completed' && d.filePath && fs.existsSync(d.filePath))) &&
+        downloadKey(d.url, d.kind, d.options || {}) === key);
+      if (prior) return { ok:true, duplicate:true, id:prior.id };
     }
 
     let fallbackName = req.filename || '';

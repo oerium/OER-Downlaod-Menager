@@ -14,7 +14,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  publication-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.inspect.outputs.build }}
+    steps:
+      - id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            status=$(curl -sS -o release.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME")
+            if [[ "$status" == 200 ]]; then
+              test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+              jq -e '.draft == false and .prerelease == false' release.json
+              mkdir verify
+              gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --dir verify
+              cd verify
+              test -f SHA256SUMS.txt
+              test "$(find . -name '*Setup*.exe' | wc -l)" = 1
+              test "$(find . -name '*Portable*.exe' | wc -l)" = 1
+              test "$(find . -name '*.dmg' | wc -l)" = 1
+              test "$(find . -name '*.zip' | wc -l)" = 1
+              sha256sum -- * | grep -v '  SHA256SUMS.txt$' | LC_ALL=C sort > ../actual
+              LC_ALL=C sort SHA256SUMS.txt | diff - ../actual
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            test "$status" = 404
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: publication-check
+    if: needs.publication-check.outputs.build == 'true'
     name: Sürüm tutarlılığı ve testler
     runs-on: ubuntu-latest
     outputs:
@@ -90,8 +126,8 @@ jobs:
           $base = $packages[0].FullName
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.4.1/OER-Download-Manager-Setup-1.4.1.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne '78cc5d9a1e0175eecc15c30cd84d3b2ef6da2d55fd8c3a7976258aa6aa9acc13') { throw 'Previous installer digest mismatch' }
+            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.4.6/OER-Download-Manager-Setup-1.4.6.exe' -OutFile $base
+            if ((Get-FileHash $base).Hash -ne '182b0ba71fe7a544aa7bdea403a2974e34fcb9436d04c6379ecc707a762ace60') { throw 'Previous installer digest mismatch' }
           }
           $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
           if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
@@ -99,7 +135,7 @@ jobs:
           if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
           $before = $targets[0].VersionInfo.ProductVersion
           Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('1.4.1','1.4.1.0')) { throw 'Wrong baseline' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('1.4.6','1.4.6.0')) { throw 'Wrong baseline' }
           node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:

@@ -456,6 +456,26 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       switch (msg?.type) {
+        case 'sponsorSegments': {
+          const id = msg.id;
+          if (!/^https:\/\/(www\.|m\.)?youtube\.com\//.test(sender.url || '') ||
+              typeof id !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(id) ||
+              !(await api.storage.local.get('oerSponsor')).oerSponsor) {
+            sendResponse([]); return;
+          }
+          const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+          const prefix = Array.from(new Uint8Array(hash,0,2), b=>b.toString(16).padStart(2,'0')).join('');
+          try {
+            const response = await fetch('https://sponsor.ajay.app/api/skipSegments/'+prefix+'?category=sponsor',
+              {credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
+            const data = response.ok ? await response.json() : [];
+            const segments = data.find(row=>row.videoID===id)?.segments || [];
+            sendResponse(segments.filter(s=>s.category==='sponsor' && s.actionType==='skip' &&
+              Array.isArray(s.segment) && s.segment.length===2 && s.segment.every(Number.isFinite) &&
+              s.segment[0]>=0 && s.segment[1]>s.segment[0]).map(s=>s.segment));
+          } catch { sendResponse([]); }
+          return;
+        }
         case 'status': {
           const settings = await getSettings();
           const app = await ping(settings);

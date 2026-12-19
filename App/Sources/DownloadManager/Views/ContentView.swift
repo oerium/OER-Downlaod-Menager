@@ -14,6 +14,7 @@ enum SidebarItem: Hashable {
 }
 
 struct ContentView: View {
+    @ObservedObject private var updater = UpdateChecker.shared
     @EnvironmentObject var store: DownloadStore
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var server: ServerController
@@ -159,6 +160,12 @@ struct ContentView: View {
                         .foregroundStyle(oerEmerald)
                         .clipShape(Capsule())
                         .lineLimit(1)
+                    Button { updater.check(interactive: true) } label: {
+                        Label(updater.checking ? "…" : settings.L("Güncelle", "Update"), systemImage: "arrow.clockwise")
+                    }
+                    .controlSize(.small)
+                    .disabled(updater.checking)
+                    .help(settings.L("Güncellemeleri kontrol et", "Check for updates"))
                 }
                 if showSubtitle {
                     HStack(spacing: 5) {

@@ -463,10 +463,74 @@
     const ytPrefs = {
       cinema: false, focusDim: false, floating: false,
       abLoop: false, loopA: null, loopB: null,
-      wheelVolume: true, pauseOnBlur: false, hideComments: false, compact: false
+      wheelVolume: false, pauseOnBlur: false, hideComments: false, compact: false
     };
 
     function getVideo() { return document.querySelector('video.html5-main-video'); }
+
+    let preferredRate = 1, hasRate = false;
+    let wheelLimit = null;
+    let sponsorEnabled = false;
+    let currentVideo = '';
+    let ranges = [];
+    const skipped = new Set();
+    const inAd = () => Boolean(document.querySelector('#movie_player.ad-showing, #movie_player.ad-interrupting'));
+    function syncControls() {
+      document.getElementById('oer-btn-wheel')?.classList.toggle('active', ytPrefs.wheelVolume);
+      document.getElementById('oer-btn-sponsor')?.classList.toggle('active', sponsorEnabled);
+      const btn = document.getElementById('oer-btn-speed');
+      if (btn) {
+        btn.textContent = preferredRate + 'x';
+        btn.classList.toggle('active', preferredRate !== 1);
+      }
+    }
+    function applyPlayback() {
+      const video = getVideo();
+      if (!video || inAd()) return;
+      if (hasRate && video.playbackRate !== preferredRate) video.playbackRate = preferredRate;
+      if (wheelLimit !== null && ytPrefs.wheelVolume && video.volume > wheelLimit)
+        video.volume = wheelLimit;
+    }
+    async function refreshSponsors() {
+      const id = new URL(location.href).searchParams.get('v');
+      if (id === currentVideo) return;
+      currentVideo = id;
+      ranges = [];
+      skipped.clear();
+      if (!sponsorEnabled || !id || !/^[a-zA-Z0-9_-]{11}$/.test(id)) return;
+      const result = await send({type:'sponsorSegments', id});
+      if (sponsorEnabled && currentVideo === id && Array.isArray(result)) ranges = result;
+    }
+    api.storage.local.get(['oerRate','oerWheel','oerSponsor']).then(p => {
+      ytPrefs.wheelVolume = p.oerWheel === true;
+      sponsorEnabled = p.oerSponsor === true;
+      if (Number.isFinite(p.oerRate) && p.oerRate >= 0.25 && p.oerRate <= 4) { preferredRate = p.oerRate; hasRate = true; }
+      syncControls();
+      applyPlayback();
+      refreshSponsors();
+    }).catch(()=>{});
+    document.addEventListener('yt-navigate-finish', refreshSponsors);
+    for (const event of ['loadedmetadata','playing']) document.addEventListener(event, e=>{
+      if (e.target === getVideo()) { applyPlayback(); refreshSponsors(); }
+    },true);
+    document.addEventListener('volumechange', e=>{
+      if (e.target !== getVideo() || !ytPrefs.wheelVolume || wheelLimit === null || inAd()) return;
+      if (document.hidden && e.target.volume > wheelLimit) e.target.volume = wheelLimit;
+      else if (!document.hidden) wheelLimit = e.target.volume;
+    },true);
+    document.addEventListener('timeupdate', e=>{
+      const v=e.target;
+      if (!sponsorEnabled || !ranges.length || v !== getVideo() || v.seeking || inAd() ||
+          new URL(location.href).searchParams.get('v') !== currentVideo) return;
+      for (const [start,end] of ranges) {
+        if (v.currentTime >= start && v.currentTime < end && end <= v.duration && !skipped.has(start)) {
+          skipped.add(start);
+          v.currentTime = end;
+          showToast('Sponsor bölümü atlandı');
+          break;
+        }
+      }
+    },true);
 
     function parseSec(s) {
       if (!s) return null;
@@ -527,7 +591,7 @@
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.05 : -0.05;
       v.volume = Math.max(0, Math.min(1, v.volume + delta));
-      if (v.muted && v.volume > 0) v.muted = false;
+      wheelLimit = v.volume;
       showOSD(`Ses: %${Math.round(v.volume * 100)}`);
     }, { passive: false });
 
@@ -908,6 +972,8 @@
 
       const wheelBtn = makeBtn('oer-btn-wheel', 'wheel', 'Fare Tekerleği ile Ses', (b) => {
         ytPrefs.wheelVolume = !ytPrefs.wheelVolume;
+        wheelLimit = null;
+        api.storage.local.set({oerWheel:ytPrefs.wheelVolume});
         b.classList.toggle('active', ytPrefs.wheelVolume);
         showToast(ytPrefs.wheelVolume ? 'Tekerlek sesi açık' : 'Tekerlek sesi kapalı');
       });
@@ -933,17 +999,38 @@
       }));
 
       const speeds = [1, 1.25, 1.5, 2, 0.75];
-      let spIdx = 0;
+      const sponsor = document.createElement('button');
+      sponsor.type='button';
+      sponsor.id='oer-btn-sponsor';
+      sponsor.className='oer-yt-speed-btn';
+      sponsor.textContent='Sponsor';
+      sponsor.title='SponsorBlock ile sponsor bölümlerini otomatik atla';
+      sponsor.classList.toggle('active',sponsorEnabled);
+      sponsor.onclick = async e=>{
+        e.stopPropagation();
+        if (!sponsorEnabled && !confirm('Sponsor bölümleri otomatik atlansın mı? SponsorBlock hizmetine video kimliği özetinin ilk dört karakteri gönderilir.')) return;
+        sponsorEnabled=!sponsorEnabled;
+        currentVideo='';
+        ranges=[];
+        syncControls();
+        await api.storage.local.set({oerSponsor:sponsorEnabled});
+        await refreshSponsors();
+      };
+      rightGroup.appendChild(sponsor);
       const speedBtn = document.createElement('button');
       speedBtn.type = 'button';
       speedBtn.id = 'oer-btn-speed';
       speedBtn.className = 'oer-yt-speed-btn';
-      speedBtn.textContent = '1x';
+      speedBtn.textContent = preferredRate+'x';
+      speedBtn.classList.toggle('active',preferredRate!==1);
       speedBtn.setAttribute('data-tip', 'Oynatma Hızı (1x / 1.25x / 1.5x / 2x / 0.75x)');
       speedBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        spIdx = (spIdx + 1) % speeds.length;
+        const spIdx = (speeds.indexOf(preferredRate) + 1) % speeds.length;
         const sp = speeds[spIdx];
+        preferredRate = sp;
+        hasRate = true;
+        api.storage.local.set({oerRate:sp});
         const v = getVideo();
         if (v) v.playbackRate = sp;
         speedBtn.textContent = `${sp}x`;
