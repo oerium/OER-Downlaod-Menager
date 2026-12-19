@@ -1070,7 +1070,7 @@ async function installReadyUpdateAndQuit(manual = false, { onQuit = false } = {}
     broadcastState(true);
     await updateWorker.prepare(appDataDir, {
       ...job, relaunch: !onQuit, canProceed: () => onQuit || !busyForUpdate()
-    }, 'oer-download-manager|OER Download Manager', 'OER Download Manager.exe', '--oer-updated');
+    }, 'OER Download Manager.exe', '--oer-updated');
     recordUpdateAttempt(job.version);
     pendingInstall = null;
   } catch (err) {
