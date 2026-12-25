@@ -126,8 +126,8 @@ jobs:
           $base = $packages[0].FullName
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.4.6/OER-Download-Manager-Setup-1.4.6.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne '182b0ba71fe7a544aa7bdea403a2974e34fcb9436d04c6379ecc707a762ace60') { throw 'Previous installer digest mismatch' }
+            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.0/OER-Download-Manager-Setup-1.5.0.exe' -OutFile $base
+            if ((Get-FileHash $base).Hash -ne 'b3828f7b8a6fe508f21851285d14e294b7792e122f76612b4ba77e0599aeba3c') { throw 'Previous installer digest mismatch' }
           }
           $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
           if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
@@ -135,7 +135,7 @@ jobs:
           if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
           $before = $targets[0].VersionInfo.ProductVersion
           Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('1.4.6','1.4.6.0')) { throw 'Wrong baseline' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('1.5.0','1.5.0.0')) { throw 'Wrong baseline' }
           node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:
