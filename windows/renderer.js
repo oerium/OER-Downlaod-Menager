@@ -378,6 +378,8 @@ function renderSystemBanners(state, lang) {
   const tr = lang !== 'en';
   const upd = state.update || {};
   const quickUpdate = document.getElementById('quickUpdate');
+  const hasUpdate = ['available', 'downloading', 'ready', 'installing'].includes(upd.status) || Boolean(upd.hasUpdate);
+  quickUpdate.hidden = !hasUpdate;
   quickUpdate.disabled = ['checking','downloading','installing'].includes(upd.status);
   quickUpdate.textContent = quickUpdate.disabled ? (upd.status === 'downloading' ? (upd.progress || 0) + '%' : '…') : tr ? '↻ Güncelle' : '↻ Update';
   const updEl = document.getElementById('updateBanner');
@@ -950,7 +952,12 @@ document.getElementById('dismissUpdateBtn').addEventListener('click', () => {
   document.getElementById('updateBanner').hidden = true;
 });
 document.getElementById('quickUpdate').addEventListener('click', () => {
-  document.getElementById('checkUpdatesSettingsBtn').click();
+  const upd = currentState?.update || {};
+  if (upd.status === 'ready') {
+    window.oer.installReadyUpdate();
+  } else {
+    document.getElementById('checkUpdatesSettingsBtn').click();
+  }
 });
 document.getElementById('checkUpdatesSettingsBtn').addEventListener('click', () => {
   updateBannerDismissed = false;

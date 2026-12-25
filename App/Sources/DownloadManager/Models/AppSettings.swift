@@ -69,7 +69,11 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
+    #if MAC25_ISOLATED
+    private let defaults = UserDefaults(suiteName: "com.oerium.oerdownloadmanager.mac25") ?? UserDefaults.standard
+    #else
     private let defaults = UserDefaults.standard
+    #endif
 
     @Published var segmentCount: Int { didSet { defaults.set(segmentCount, forKey: "segmentCount") } }
     @Published var maxConcurrent: Int { didSet { defaults.set(maxConcurrent, forKey: "maxConcurrent") } }
@@ -143,13 +147,21 @@ final class AppSettings: ObservableObject {
 
     static let defaultDownloadDir: String = {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
+        #if MAC25_ISOLATED
+        return downloads + "/OER Download Manager Mac25"
+        #else
         return downloads + "/OER Download Manager"
+        #endif
     }()
 
     private init() {
         segmentCount = defaults.object(forKey: "segmentCount") as? Int ?? 12
         maxConcurrent = defaults.object(forKey: "maxConcurrent") as? Int ?? 4
+        #if MAC25_ISOLATED
+        serverPort = defaults.object(forKey: "serverPort") as? Int ?? 48225
+        #else
         serverPort = defaults.object(forKey: "serverPort") as? Int ?? 48219
+        #endif
         downloadDirectory = defaults.string(forKey: "downloadDirectory") ?? Self.defaultDownloadDir
         ytdlpPath = defaults.string(forKey: "ytdlpPath") ?? ""
         videoFormat = defaults.string(forKey: "videoFormat") ?? ""

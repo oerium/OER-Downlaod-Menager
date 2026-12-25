@@ -160,12 +160,14 @@ struct ContentView: View {
                         .foregroundStyle(oerEmerald)
                         .clipShape(Capsule())
                         .lineLimit(1)
-                    Button { updater.check(interactive: true) } label: {
-                        Label(updater.checking ? "…" : settings.L("Güncelle", "Update"), systemImage: "arrow.clockwise")
+                    if updater.hasUpdate {
+                        Button { updater.check(interactive: true) } label: {
+                            Label((updater.checking || updater.installing) ? "…" : settings.L("Güncelle", "Update"), systemImage: "arrow.clockwise")
+                        }
+                        .controlSize(.small)
+                        .disabled(updater.checking || updater.installing)
+                        .help(settings.L("Yeni sürümü indir ve güncelle", "Download and install the new update"))
                     }
-                    .controlSize(.small)
-                    .disabled(updater.checking)
-                    .help(settings.L("Güncellemeleri kontrol et", "Check for updates"))
                 }
                 if showSubtitle {
                     HStack(spacing: 5) {

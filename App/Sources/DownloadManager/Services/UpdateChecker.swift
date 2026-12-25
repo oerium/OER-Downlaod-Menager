@@ -34,6 +34,12 @@ final class UpdateChecker: ObservableObject {
     @Published var lastCheck: Date?
     @Published var lastError: String?
 
+    /// Yeni bir sürüm algılandığında true döner; başlık çubuğundaki "Güncelle" butonu yalnızca bu durumda görünür.
+    var hasUpdate: Bool {
+        guard let latest = latestVersion else { return false }
+        return Self.isNewer(latest, than: Self.currentVersion)
+    }
+
     private var timer: Timer?
     private var waitNoticeShown = false
     private weak var store: DownloadStore?
@@ -46,8 +52,13 @@ final class UpdateChecker: ObservableObject {
     func start(store: DownloadStore, settings: AppSettings) {
         self.store = store
         self.settings = settings
+        #if MAC25_ISOLATED
+        // İzole Mac25 test derlemesinde canlı OTA otomatik kontrolü devre dışıdır.
+        return
+        #else
         DispatchQueue.main.asyncAfter(deadline: .now() + (Self.testFeed != nil ? 2 : 6)) { [weak self] in self?.checkIfDue() }
         timer = Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
+        #endif
     }
 
     private func checkIfDue() {
@@ -65,6 +76,12 @@ final class UpdateChecker: ObservableObject {
     }
 
     func check(interactive: Bool) {
+        #if MAC25_ISOLATED
+        if interactive {
+            showNoUpdate(error: AppSettings.shared.L("Mac25 izole test derlemesinde canlı OTA devre dışıdır.", "Live OTA is disabled in the isolated Mac25 test build."))
+        }
+        return
+        #else
         guard !checking, !installing else { return }
         checking = true
         lastError = nil
@@ -89,6 +106,7 @@ final class UpdateChecker: ObservableObject {
                 }.resume()
             }
         }.resume()
+        #endif
     }
 
     private func handleLatest(resp: URLResponse?, error: Error?, interactive: Bool) {

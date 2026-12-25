@@ -232,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPresence.shared.finishLaunch()
         UpdateExchange.confirmStartup()
+        #if !MAC25_ISOLATED
         LoginItem.registerByDefaultIfNeeded()
         DispatchQueue.global(qos: .utility).async { NativeHostRegistry.register() }
         if AppSettings.shared.onboardingDone {
@@ -239,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // Plugin folders live under the download folder: only touch them once its access was granted.
             DispatchQueue.global(qos: .utility).async { BrowserIntegration.refreshOutdatedPluginFolders() }
         }
+        #endif
         if Bundle.main.bundleURL.pathExtension == "app" {
             let center = UNUserNotificationCenter.current()
             center.delegate = self

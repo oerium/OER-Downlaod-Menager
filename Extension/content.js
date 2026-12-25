@@ -5,6 +5,7 @@
 (() => {
   'use strict';
   const api = typeof browser !== 'undefined' ? browser : chrome;
+  const H = (typeof globalThis !== 'undefined' && globalThis.OERHelpers) || (typeof window !== 'undefined' && window.OERHelpers);
   const DL_EXT = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|dmg|pkg|iso|exe|msi|apk|deb|rpm|pdf|epub|mobi|doc|docx|xls|xlsx|ppt|pptx|mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|aac|ogg|jar|bin|img|csv|psd|ai|ttf|otf|woff2?)(\?|#|$)/i;
 
   let state = { online: false, clickIntercept: false, settings: { intercept: true } };
@@ -35,7 +36,14 @@
     'Yüzen oynatıcı açık': 'Floating player on', 'Yüzen oynatıcı kapalı': 'Floating player off', 'Önerilen': 'Recommended',
     'İngilizce Altyazı (Anında)': 'English Subtitles (Instant)', '✓ OER kuyruğuna eklendi': '✓ Added to OER queue', '⬇ OER İndir': '⬇ OER Download',
     'Ses / MP3 Dönüştürücü': 'Audio / MP3 Converter', 'Video İndir (OER)': 'Download Video (OER)', 'Tüm Oynatma Listesi': 'Whole Playlist',
-    'Tüm Videoyu Tekrarla': 'Repeat Whole Video'
+    'Tüm Videoyu Tekrarla': 'Repeat Whole Video',
+    'Fotoğraf İndir': 'Download Photo', 'Video İndir': 'Download Video', 'Medya İndir': 'Download Media',
+    'Tüm Albümü İndir': 'Download Full Album', 'A–B Döngüyü Başlat': 'Start A–B Loop',
+    'Döngüyü Durdur': 'Stop A–B Loop', 'Sıfırla': 'Reset', 'A–B sıfırlandı': 'A–B reset',
+    'A noktası ayarlandı': 'Point A set', 'B noktası ayarlandı': 'Point B set',
+    'Önce geçerli A ve B noktası seçin': 'Set valid A and B points first',
+    'B noktası A’dan büyük olmalı': 'Point B must be after A',
+    'Tarayıcı oturumun otomatik kullanılır.': 'Your browser session is used automatically.'
   };
   const OER_EN_KEYS = Object.keys(OER_EN).sort((a, b) => b.length - a.length);
   function oerT(str) {
@@ -328,6 +336,54 @@
       .oer-opt-btn:hover { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.4); }
       .oer-opt-tag { font-size: 10px; color: #34d399; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 999px; }
       .oer-popup-status { font-size: 11px; font-weight: 600; color: #34d399; min-height: 14px; text-align: center; }
+
+      /* Per-Post Inline Download Button (X/Twitter & Instagram) + Anchored Popup */
+      .oer-post-btn {
+        display: inline-flex; align-items: center; gap: 5px;
+        height: 28px; padding: 0 10px; margin-left: 8px;
+        border-radius: 999px; cursor: pointer;
+        border: 1px solid rgba(16, 185, 129, 0.42);
+        background: rgba(16, 185, 129, 0.12);
+        color: #10b981;
+        font: 600 11.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+        line-height: 1; white-space: nowrap; flex-shrink: 0;
+        transition: background .14s ease, border-color .14s ease, color .14s ease;
+      }
+      .oer-post-btn:hover {
+        background: rgba(16, 185, 129, 0.24);
+        border-color: #10b981;
+        color: #34d399;
+      }
+      .oer-post-btn svg {
+        width: 13px; height: 13px; stroke: currentColor; fill: none;
+        stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .oer-anchored-popup {
+        position: fixed; z-index: 2147483645;
+        width: 272px; border-radius: 14px; padding: 12px;
+        background: rgba(18, 20, 20, 0.98);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.62);
+        backdrop-filter: blur(16px); color: #e4e4e7;
+        display: none; flex-direction: column; gap: 6px;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      }
+      .oer-anchored-popup.open { display: flex; }
+      .oer-ab-badge {
+        font-size: 10.5px; font-weight: 600; color: #34d399;
+        padding: 2px 7px; border-radius: 999px;
+        background: rgba(16, 185, 129, 0.14);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        display: none; white-space: nowrap;
+      }
+      .oer-ab-badge.active { display: inline-flex; align-items: center; }
+      .oer-yt-danger-btn {
+        padding: 5px 9px; border-radius: 6px;
+        border: 1px solid rgba(244, 63, 94, 0.35);
+        background: rgba(244, 63, 94, 0.12);
+        color: #fda4af; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      }
+      .oer-yt-danger-btn:hover { background: rgba(244, 63, 94, 0.24); }
     `;
     document.head.appendChild(style);
   }
@@ -344,94 +400,201 @@
   }
 
   // =========================================================================
-  // 1) Instagram — Seçenekli İndirme Popup'ı
+  // Shared Anchored Post Popup (X/Twitter & Instagram — Madde 5 & Madde 18)
+  // =========================================================================
+  const DL_SVG = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>';
+  let activePostAnchor = null;
+
+  function ensureAnchoredPopup() {
+    let card = document.getElementById('oer-anchored-post-popup');
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'oer-anchored-post-popup';
+      card.className = 'oer-anchored-popup';
+      document.body.appendChild(card);
+
+      document.addEventListener('click', (e) => {
+        if (!card.classList.contains('open')) return;
+        if (card.contains(e.target) || (activePostAnchor && activePostAnchor.contains(e.target))) return;
+        card.classList.remove('open');
+        activePostAnchor = null;
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && card.classList.contains('open')) {
+          card.classList.remove('open');
+          activePostAnchor = null;
+        }
+      });
+    }
+    return card;
+  }
+
+  function openAnchoredPostPopup(anchorBtn, { postEl, site, siteName, url }) {
+    const card = ensureAnchoredPopup();
+    if (card.classList.contains('open') && activePostAnchor === anchorBtn) {
+      card.classList.remove('open');
+      activePostAnchor = null;
+      return;
+    }
+    activePostAnchor = anchorBtn;
+
+    const targetUrl = url || H.extractPostUrl(postEl, { site, fallbackUrl: location.href, origin: location.origin }) || location.href;
+    const mediaInfo = H.detectMediaType({ url: targetUrl, element: postEl, hostname: location.hostname, site });
+    const spec = H.getDownloadMenuSpec(mediaInfo, { site, siteName, isTurkish: OER_IS_TR });
+
+    card.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'oer-popup-head';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'oer-popup-title';
+    titleEl.textContent = spec.title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'oer-popup-close';
+    closeBtn.title = OER_IS_TR ? 'Kapat' : 'Close';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      card.classList.remove('open');
+      activePostAnchor = null;
+    });
+    head.appendChild(titleEl);
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+
+    const sub = document.createElement('div');
+    sub.className = 'oer-popup-sub';
+    sub.textContent = OER_IS_TR ? 'Tarayıcı oturumun otomatik kullanılır.' : 'Your browser session is used automatically.';
+    card.appendChild(sub);
+
+    const statusEl = document.createElement('div');
+    statusEl.className = 'oer-popup-status';
+
+    spec.options.forEach((opt) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'oer-opt-btn';
+      const lbl = document.createElement('span');
+      lbl.textContent = opt.label;
+      const tag = document.createElement('span');
+      tag.className = 'oer-opt-tag';
+      tag.textContent = opt.tag;
+      b.appendChild(lbl);
+      b.appendChild(tag);
+      b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const dlUrl = (opt.useDirectPhotoUrl && mediaInfo.directPhotoUrl) ? mediaInfo.directPhotoUrl : targetUrl;
+        sendDownload({
+          type: 'download',
+          url: dlUrl,
+          referer: targetUrl,
+          kind: opt.kind,
+          ...(opt.options ? { options: opt.options } : {})
+        }, (msg) => {
+          statusEl.textContent = oerT(msg);
+          setTimeout(() => { statusEl.textContent = ''; }, 2800);
+        });
+      });
+      card.appendChild(b);
+    });
+
+    card.appendChild(statusEl);
+    card.classList.add('open');
+
+    const rect = anchorBtn.getBoundingClientRect();
+    const pos = H.computeAnchoredPosition(
+      { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+      { width: card.offsetWidth || 272, height: card.offsetHeight || 200 },
+      { width: window.innerWidth, height: window.innerHeight }
+    );
+    card.style.left = `${pos.left}px`;
+    card.style.top = `${pos.top}px`;
+  }
+
+  // =========================================================================
+  // 1) Instagram — Gönderi Altı Yerel İndirme Butonu (Sabit Köşe Butonu Yok)
   // =========================================================================
   if (/(^|\.)instagram\.com$/i.test(location.hostname) && window === window.top) {
     injectOERStyles();
-    let activeIGUrl = location.href;
 
-    function buildIGPopup() {
-      if (document.getElementById('oer-ig-float-wrap')) return;
-      const wrap = document.createElement('div');
-      wrap.id = 'oer-ig-float-wrap';
-      wrap.className = 'oer-float-wrap';
+    function mountInstagramPostButton(art) {
+      if (!art || art.querySelector('.oer-ig-post-btn')) return;
+      const sections = art.querySelectorAll('section');
+      const actionBar = sections.length ? sections[0] : (art.querySelector('header') || art);
+      if (!actionBar) return;
 
-      const card = document.createElement('div');
-      card.id = 'oer-ig-popup-card';
-      card.className = 'oer-popup-card';
-      card.innerHTML = `
-        <div class="oer-popup-head">
-          <span class="oer-popup-title">OER Instagram İndir</span>
-          <button type="button" class="oer-popup-close" title="Kapat">✕</button>
-        </div>
-        <div class="oer-popup-sub">Tarayıcı oturumun otomatik kullanılır.</div>
-      `;
+      const postUrl = H.extractPostUrl(art, { site: 'instagram', fallbackUrl: location.href, origin: location.origin });
+      const mediaInfo = H.detectMediaType({ url: postUrl, element: art, hostname: location.hostname, site: 'instagram' });
+      const spec = H.getDownloadMenuSpec(mediaInfo, { site: 'instagram', siteName: 'Instagram', isTurkish: OER_IS_TR });
 
-      const statusEl = document.createElement('div');
-      statusEl.className = 'oer-popup-status';
-
-      [
-        { mode: 'auto',    label: 'Akıllı Otomatik İndir',  tag: 'Önerilen' },
-        { mode: 'reel',    label: 'Reel / Video İndir',     tag: 'HD MP4' },
-        { mode: 'post',    label: 'Fotoğraf / Albüm İndir', tag: 'Carousel' },
-        { mode: 'stories', label: 'Hikaye / Öne Çıkanlar',  tag: 'Stories' },
-        { mode: 'profile', label: 'Tüm Profili İndir',      tag: 'Toplu' }
-      ].forEach((opt) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'oer-opt-btn';
-        b.innerHTML = `<span>${opt.label}</span><span class="oer-opt-tag">${opt.tag}</span>`;
-        b.addEventListener('click', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          sendDownload({
-            type: 'download', url: activeIGUrl || location.href, referer: location.href,
-            kind: 'instagram', options: { instagramMode: opt.mode }
-          }, (msg) => { statusEl.textContent = msg; setTimeout(() => { statusEl.textContent = ''; }, 2800); });
-        });
-        card.appendChild(b);
-      });
-
-      card.appendChild(statusEl);
-      card.querySelector('.oer-popup-close').addEventListener('click', () => card.classList.remove('open'));
-
-      const trig = document.createElement('button');
-      trig.type = 'button';
-      trig.className = 'oer-btn';
-      trig.textContent = '⬇ OER İndir';
-      trig.addEventListener('click', (e) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'oer-post-btn oer-ig-post-btn';
+      btn.dataset.oerPostBtn = '1';
+      btn.innerHTML = `${DL_SVG}<span>${spec.triggerLabel}</span>`;
+      btn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
-        activeIGUrl = location.href;
-        card.classList.toggle('open');
+        const freshUrl = H.extractPostUrl(art, { site: 'instagram', fallbackUrl: location.href, origin: location.origin });
+        openAnchoredPostPopup(btn, { postEl: art, site: 'instagram', siteName: 'Instagram', url: freshUrl });
       });
-
-      wrap.appendChild(card);
-      wrap.appendChild(trig);
-      document.body.appendChild(wrap);
+      actionBar.appendChild(btn);
     }
 
-    const scanIG = () => {
-      buildIGPopup();
-      document.querySelectorAll('article').forEach((art) => {
-        if (art.querySelector('.oer-ig-post-btn')) return;
-        const container = art.querySelector('section') || art.querySelector('header');
-        if (!container) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'oer-btn oer-ig-post-btn';
-        btn.textContent = '⬇ OER İndir';
-        btn.style.marginLeft = '8px';
-        btn.addEventListener('click', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          const link = art.querySelector('a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"]');
-          activeIGUrl = link ? link.href : location.href;
-          const card = document.getElementById('oer-ig-popup-card');
-          if (card) card.classList.add('open');
-        });
-        container.appendChild(btn);
-      });
+    function scanIG() {
+      document.querySelectorAll('article, [role="dialog"] article').forEach(mountInstagramPostButton);
+    }
+
+    let igTimer = null;
+    const scheduleIGScan = () => {
+      if (igTimer) return;
+      igTimer = setTimeout(() => { igTimer = null; scanIG(); }, 180);
     };
-    setInterval(scanIG, 1600);
+    new MutationObserver(scheduleIGScan).observe(document.documentElement, { childList: true, subtree: true });
     scanIG();
+  }
+
+  // =========================================================================
+  // 1b) X / Twitter — Gönderi Altı Yerel İndirme Butonu (Sabit Köşe Butonu Yok)
+  // =========================================================================
+  if (/(^|\.)(twitter\.com|x\.com)$/i.test(location.hostname) && window === window.top) {
+    injectOERStyles();
+
+    function mountTweetButton(article) {
+      if (!article || article.querySelector('.oer-x-post-btn')) return;
+      const tweetUrl = H.extractPostUrl(article, { site: 'twitter', fallbackUrl: location.href, origin: location.origin });
+      const mediaInfo = H.detectMediaType({ url: tweetUrl, element: article, hostname: location.hostname, site: 'twitter' });
+      if (!mediaInfo.hasPhoto && !mediaInfo.hasVideo) return;
+
+      const groups = article.querySelectorAll('[role="group"]');
+      const actionBar = groups.length ? groups[groups.length - 1] : null;
+      if (!actionBar) return;
+
+      const spec = H.getDownloadMenuSpec(mediaInfo, { site: 'twitter', siteName: 'X / Twitter', isTurkish: OER_IS_TR });
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'oer-post-btn oer-x-post-btn';
+      btn.dataset.oerPostBtn = '1';
+      btn.innerHTML = `${DL_SVG}<span>${spec.triggerLabel}</span>`;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const freshUrl = H.extractPostUrl(article, { site: 'twitter', fallbackUrl: location.href, origin: location.origin });
+        openAnchoredPostPopup(btn, { postEl: article, site: 'twitter', siteName: 'X / Twitter', url: freshUrl });
+      });
+      actionBar.appendChild(btn);
+    }
+
+    function scanTweets() {
+      document.querySelectorAll('article[data-testid="tweet"]').forEach(mountTweetButton);
+    }
+
+    let xTimer = null;
+    const scheduleXScan = () => {
+      if (xTimer) return;
+      xTimer = setTimeout(() => { xTimer = null; scanTweets(); }, 180);
+    };
+    new MutationObserver(scheduleXScan).observe(document.documentElement, { childList: true, subtree: true });
+    scanTweets();
   }
 
   // =========================================================================
@@ -462,14 +625,15 @@
 
     const ytPrefs = {
       cinema: false, focusDim: false, floating: false,
-      abLoop: false, loopA: null, loopB: null,
       wheelVolume: false, pauseOnBlur: false, hideComments: false, compact: false
     };
+
+    const abLoop = H.createABLoopController();
+    let syncABLoopUI = () => {};
 
     function getVideo() { return document.querySelector('video.html5-main-video'); }
 
     let preferredRate = 1, hasRate = false;
-    let wheelLimit = null;
     let sponsorEnabled = false;
     let currentVideo = '';
     let ranges = [];
@@ -483,16 +647,16 @@
         btn.textContent = preferredRate + 'x';
         btn.classList.toggle('active', preferredRate !== 1);
       }
+      syncABLoopUI();
     }
     function applyPlayback() {
       const video = getVideo();
-      if (!video || inAd()) return;
-      if (hasRate && video.playbackRate !== preferredRate) video.playbackRate = preferredRate;
-      if (wheelLimit !== null && ytPrefs.wheelVolume && video.volume > wheelLimit)
-        video.volume = wheelLimit;
+      H.applyPlaybackPreferences(video, { hasRate, preferredRate, inAd: inAd() });
     }
     async function refreshSponsors() {
-      const id = new URL(location.href).searchParams.get('v');
+      const id = new URL(location.href).searchParams.get('v') || '';
+      abLoop.onVideoChange(id);
+      syncABLoopUI();
       if (id === currentVideo) return;
       currentVideo = id;
       ranges = [];
@@ -509,18 +673,21 @@
       applyPlayback();
       refreshSponsors();
     }).catch(()=>{});
-    document.addEventListener('yt-navigate-finish', refreshSponsors);
+    document.addEventListener('yt-navigate-finish', () => {
+      const nextId = new URL(location.href).searchParams.get('v') || '';
+      abLoop.onVideoChange(nextId);
+      syncABLoopUI();
+      refreshSponsors();
+    });
     for (const event of ['loadedmetadata','playing']) document.addEventListener(event, e=>{
       if (e.target === getVideo()) { applyPlayback(); refreshSponsors(); }
     },true);
-    document.addEventListener('volumechange', e=>{
-      if (e.target !== getVideo() || !ytPrefs.wheelVolume || wheelLimit === null || inAd()) return;
-      if (document.hidden && e.target.volume > wheelLimit) e.target.volume = wheelLimit;
-      else if (!document.hidden) wheelLimit = e.target.volume;
-    },true);
     document.addEventListener('timeupdate', e=>{
-      const v=e.target;
-      if (!sponsorEnabled || !ranges.length || v !== getVideo() || v.seeking || inAd() ||
+      const v = e.target;
+      if (v !== getVideo() || inAd()) return;
+      // Madde 19: Pürüzsüz A–B Döngü (timeupdate tabanlı, ses/hıza dokunmaz)
+      if (abLoop.handleTimeUpdate(v)) return;
+      if (!sponsorEnabled || !ranges.length || v.seeking ||
           new URL(location.href).searchParams.get('v') !== currentVideo) return;
       for (const [start,end] of ranges) {
         if (v.currentTime >= start && v.currentTime < end && end <= v.duration && !skipped.has(start)) {
@@ -581,7 +748,7 @@
       osdTimer = setTimeout(() => osd.classList.remove('show'), 1100);
     }
 
-    // Mouse wheel volume over video player
+    // Mouse wheel volume over video player (Madde 17: Yalnızca açıkken ve tekerlek hareketinde çalışır; sesi asla otomatik kısmaz)
     document.addEventListener('wheel', (e) => {
       if (!ytPrefs.wheelVolume || !location.pathname.startsWith('/watch')) return;
       const player = e.target && e.target.closest ? e.target.closest('#movie_player') : null;
@@ -589,10 +756,15 @@
       const v = getVideo();
       if (!v) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.05 : -0.05;
-      v.volume = Math.max(0, Math.min(1, v.volume + delta));
-      wheelLimit = v.volume;
-      showOSD(`Ses: %${Math.round(v.volume * 100)}`);
+      const nextVol = H.handleWheelVolumeEvent(v, {
+        wheelVolumeEnabled: ytPrefs.wheelVolume,
+        deltaY: e.deltaY,
+        isOnWatchPage: true,
+        insidePlayer: true
+      });
+      if (nextVol !== null) {
+        showOSD(`Ses: %${Math.round(nextVol * 100)}`);
+      }
     }, { passive: false });
 
     // Auto-pause on tab blur
@@ -610,13 +782,6 @@
       if (window.scrollY > 520) mp.classList.add('oer-floating-player');
       else mp.classList.remove('oer-floating-player');
     }, { passive: true });
-
-    // A-B Loop monitor
-    setInterval(() => {
-      if (!ytPrefs.abLoop || ytPrefs.loopA == null || ytPrefs.loopB == null) return;
-      const v = getVideo();
-      if (v && v.currentTime >= ytPrefs.loopB) v.currentTime = ytPrefs.loopA;
-    }, 250);
 
     function closeAllPops(except) {
       document.querySelectorAll('.oer-yt-pop.open').forEach((p) => { if (p !== except) p.classList.remove('open'); });
@@ -901,10 +1066,11 @@
       leftGroup.appendChild(ccPop);
       leftGroup.appendChild(trimPop);
 
-      // Right Group: Loop Popover + More Popover
+      // Right Group: Loop Popover (Madde 19: A–B Döngü — Tek Tık A/B, Toggle, Reset)
       const loopPop = document.createElement('div');
       loopPop.className = 'oer-yt-pop right';
-      loopPop.innerHTML = `<div class="oer-yt-pop-title">Gelişmiş Tekrarlayıcı</div>`;
+      loopPop.style.minWidth = '265px';
+      loopPop.innerHTML = `<div class="oer-yt-pop-title">Gelişmiş Tekrarlayıcı (Loop / A–B)</div>`;
       const fullLoopBtn = document.createElement('button');
       fullLoopBtn.type = 'button'; fullLoopBtn.className = 'oer-yt-pop-item';
       fullLoopBtn.innerHTML = `<span>Tüm Videoyu Tekrarla</span><span class="oer-yt-pop-badge">LOOP</span>`;
@@ -913,28 +1079,114 @@
         if (!v) return;
         v.loop = !v.loop;
         fullLoopBtn.classList.toggle('active', v.loop);
-        document.getElementById('oer-btn-loop')?.classList.toggle('active', v.loop || ytPrefs.abLoop);
+        syncABLoopUI();
         showToast(v.loop ? 'Tekrar açık' : 'Tekrar kapalı');
       });
       loopPop.appendChild(fullLoopBtn);
-      const abRow = document.createElement('div');
-      abRow.className = 'oer-yt-pop-row';
-      abRow.innerHTML = `<input class="oer-yt-input" id="oer-ab-a" placeholder="A 0:00"><input class="oer-yt-input" id="oer-ab-b" placeholder="B 0:30"><button type="button" class="oer-yt-mini-btn" id="oer-ab-apply">A–B</button>`;
-      loopPop.appendChild(abRow);
-      abRow.querySelector('#oer-ab-apply').addEventListener('click', () => {
-        const a = parseSec(abRow.querySelector('#oer-ab-a').value);
-        const b = parseSec(abRow.querySelector('#oer-ab-b').value);
-        if (a != null && b != null && b > a) {
-          ytPrefs.abLoop = !ytPrefs.abLoop;
-          ytPrefs.loopA = a; ytPrefs.loopB = b;
-          const v = getVideo();
-          if (v && ytPrefs.abLoop) v.currentTime = a;
-          document.getElementById('oer-btn-loop')?.classList.toggle('active', ytPrefs.abLoop);
-          showToast(ytPrefs.abLoop ? `A–B Döngü aktif` : 'A–B Döngü kapalı');
-        } else {
-          ytPrefs.abLoop = false;
-          document.getElementById('oer-btn-loop')?.classList.remove('active');
+
+      const abWrap = document.createElement('div');
+      abWrap.innerHTML = ''
+        + '<div class="oer-yt-pop-row"><span class="oer-yt-trim-label">Başlangıç (A)</span><input class="oer-yt-input" id="oer-ab-a" placeholder="00:00" style="flex:1"><button type="button" class="oer-yt-mini-btn" id="oer-ab-a-now">Şu An</button></div>'
+        + '<div class="oer-yt-pop-row"><span class="oer-yt-trim-label">Bitiş (B)</span><input class="oer-yt-input" id="oer-ab-b" placeholder="00:30" style="flex:1"><button type="button" class="oer-yt-mini-btn" id="oer-ab-b-now">Şu An</button></div>'
+        + '<div class="oer-yt-pop-row"><button type="button" class="oer-yt-primary-btn" id="oer-ab-toggle" style="margin-top:0;flex:1">A–B Döngüyü Başlat</button><button type="button" class="oer-yt-danger-btn" id="oer-ab-reset">Sıfırla</button></div>';
+      loopPop.appendChild(abWrap);
+
+      const abBadge = document.createElement('span');
+      abBadge.id = 'oer-ab-badge';
+      abBadge.className = 'oer-ab-badge';
+
+      const abInputA = abWrap.querySelector('#oer-ab-a');
+      const abInputB = abWrap.querySelector('#oer-ab-b');
+      const abToggleBtn = abWrap.querySelector('#oer-ab-toggle');
+      const abResetBtn = abWrap.querySelector('#oer-ab-reset');
+
+      syncABLoopUI = () => {
+        const st = abLoop.getState();
+        const v = getVideo();
+        if (abInputA && document.activeElement !== abInputA) {
+          abInputA.value = st.start !== null ? H.formatTimeSec(st.start) : '';
         }
+        if (abInputB && document.activeElement !== abInputB) {
+          abInputB.value = st.end !== null ? H.formatTimeSec(st.end) : '';
+        }
+        if (abToggleBtn) {
+          abToggleBtn.textContent = oerT(st.enabled ? 'Döngüyü Durdur' : 'A–B Döngüyü Başlat');
+        }
+        if (abBadge) {
+          if (st.enabled && st.start !== null && st.end !== null) {
+            abBadge.textContent = `A–B ${H.formatTimeSec(st.start)}–${H.formatTimeSec(st.end)}`;
+            abBadge.classList.add('active');
+          } else {
+            abBadge.textContent = '';
+            abBadge.classList.remove('active');
+          }
+        }
+        document.getElementById('oer-btn-loop')?.classList.toggle('active', Boolean(st.enabled || (v && v.loop)));
+      };
+
+      abWrap.querySelector('#oer-ab-a-now').addEventListener('click', () => {
+        const v = getVideo();
+        if (!v) return;
+        const r = abLoop.setStart(v.currentTime);
+        if (r.ok) {
+          abInputA.value = H.formatTimeSec(r.state.start);
+          syncABLoopUI();
+          showToast(`A: ${H.formatTimeSec(r.state.start)}`);
+        }
+      });
+
+      abWrap.querySelector('#oer-ab-b-now').addEventListener('click', () => {
+        const v = getVideo();
+        if (!v) return;
+        const r = abLoop.setEnd(v.currentTime);
+        if (r.ok) {
+          abInputA.value = H.formatTimeSec(r.state.start);
+          abInputB.value = H.formatTimeSec(r.state.end);
+          if (!r.state.enabled) {
+            abLoop.toggle(true);
+            v.currentTime = r.state.start;
+          }
+          syncABLoopUI();
+          showToast(`A–B: ${H.formatTimeSec(r.state.start)}–${H.formatTimeSec(r.state.end)}`);
+        } else {
+          showToast('B noktası A’dan büyük olmalı');
+        }
+      });
+
+      abToggleBtn.addEventListener('click', () => {
+        const st = abLoop.getState();
+        if (st.enabled) {
+          abLoop.toggle(false);
+          syncABLoopUI();
+          showToast('A–B Döngü kapalı');
+          return;
+        }
+        const rawA = abInputA.value.trim();
+        const rawB = abInputB.value.trim();
+        if (rawA || rawB) {
+          const r = abLoop.setRange(rawA || '0', rawB);
+          if (!r.ok) {
+            showToast(r.reason === 'end_before_start' ? 'B noktası A’dan büyük olmalı' : 'Önce geçerli A ve B noktası seçin');
+            return;
+          }
+        }
+        const toggled = abLoop.toggle(true);
+        if (toggled.ok) {
+          const v = getVideo();
+          if (v) v.currentTime = toggled.state.start;
+          syncABLoopUI();
+          showToast('A–B Döngü aktif');
+        } else {
+          showToast('Önce geçerli A ve B noktası seçin');
+        }
+      });
+
+      abResetBtn.addEventListener('click', () => {
+        abLoop.reset();
+        abInputA.value = '';
+        abInputB.value = '';
+        syncABLoopUI();
+        showToast('A–B sıfırlandı');
       });
 
       rightGroup.appendChild(makeBtn('oer-btn-dim', 'moon', 'Odak Modu (Çevreyi Yumuşat)', (b) => {
@@ -965,6 +1217,7 @@
       rightGroup.appendChild(makeBtn('oer-btn-loop', 'loop', 'Gelişmiş Tekrarlayıcı (Loop / A–B)', () => {
         closeAllPops(loopPop); loopPop.classList.toggle('open');
       }));
+      rightGroup.appendChild(abBadge);
 
       const sepMid = document.createElement('span');
       sepMid.className = 'oer-yt-sep';
@@ -972,7 +1225,6 @@
 
       const wheelBtn = makeBtn('oer-btn-wheel', 'wheel', 'Fare Tekerleği ile Ses', (b) => {
         ytPrefs.wheelVolume = !ytPrefs.wheelVolume;
-        wheelLimit = null;
         api.storage.local.set({oerWheel:ytPrefs.wheelVolume});
         b.classList.toggle('active', ytPrefs.wheelVolume);
         showToast(ytPrefs.wheelVolume ? 'Tekerlek sesi açık' : 'Tekerlek sesi kapalı');
@@ -1066,18 +1318,18 @@
   }
 
   // =========================================================================
-  // 3) Vimeo, Facebook, LinkedIn, Behance, Twitter/X, TikTok, Pinterest, Reddit, Twitch
+  // 3) Vimeo, Facebook, LinkedIn, Behance, TikTok, Pinterest, Reddit, Twitch
+  //    (X/Twitter ve Instagram kendi gönderi altı butonlarını kullanır — Madde 5)
   // =========================================================================
   const EXTRA_SITES = [
-    { re: /(^|\.)vimeo\.com$/i,                     name: 'Vimeo',       galleryFirst: false },
-    { re: /(^|\.)(facebook\.com|fb\.watch)$/i,      name: 'Facebook',    galleryFirst: false },
-    { re: /(^|\.)linkedin\.com$/i,                  name: 'LinkedIn',    galleryFirst: false },
-    { re: /(^|\.)behance\.net$/i,                   name: 'Behance',     galleryFirst: true  },
-    { re: /(^|\.)(twitter\.com|x\.com)$/i,          name: 'X / Twitter', galleryFirst: false },
-    { re: /(^|\.)tiktok\.com$/i,                    name: 'TikTok',      galleryFirst: false },
-    { re: /(^|\.)(pinterest\.com|pin\.it)$/i,       name: 'Pinterest',   galleryFirst: true  },
-    { re: /(^|\.)reddit\.com$/i,                    name: 'Reddit',      galleryFirst: false },
-    { re: /(^|\.)twitch\.tv$/i,                     name: 'Twitch',      galleryFirst: false }
+    { re: /(^|\.)vimeo\.com$/i,                     name: 'Vimeo',       site: 'vimeo' },
+    { re: /(^|\.)(facebook\.com|fb\.watch)$/i,      name: 'Facebook',    site: 'facebook' },
+    { re: /(^|\.)linkedin\.com$/i,                  name: 'LinkedIn',    site: 'linkedin' },
+    { re: /(^|\.)behance\.net$/i,                   name: 'Behance',     site: 'behance' },
+    { re: /(^|\.)tiktok\.com$/i,                    name: 'TikTok',      site: 'tiktok' },
+    { re: /(^|\.)(pinterest\.com|pin\.it)$/i,       name: 'Pinterest',   site: 'pinterest' },
+    { re: /(^|\.)reddit\.com$/i,                    name: 'Reddit',      site: 'reddit' },
+    { re: /(^|\.)twitch\.tv$/i,                     name: 'Twitch',      site: 'twitch' }
   ];
 
   const matchedSite = window === window.top ? EXTRA_SITES.find((s) => s.re.test(location.hostname)) : null;
@@ -1093,54 +1345,68 @@
       const card = document.createElement('div');
       card.id = 'oer-social-popup-card';
       card.className = 'oer-popup-card';
-      card.innerHTML = `
-        <div class="oer-popup-head">
-          <span class="oer-popup-title">OER · ${matchedSite.name} İndir</span>
-          <button type="button" class="oer-popup-close" title="Kapat">✕</button>
-        </div>
-        <div class="oer-popup-sub">Tarayıcı oturumun otomatik kullanılır.</div>
-      `;
-
-      const statusEl = document.createElement('div');
-      statusEl.className = 'oer-popup-status';
-
-      const options = matchedSite.galleryFirst
-        ? [
-            { kind: 'instagram', opts: { instagramMode: 'gallery' }, label: 'Tüm Proje / Görselleri İndir', tag: 'HD Galeri' },
-            { kind: 'video',     opts: { maxHeight: 2160 },          label: 'Video İndir (En Yüksek)',      tag: 'MP4' },
-            { kind: 'video',     opts: { audioFormat: 'mp3' },       label: 'Yalnızca Ses İndir',           tag: 'MP3' }
-          ]
-        : [
-            { kind: 'video',     opts: { maxHeight: 2160 },          label: 'Video İndir (En Yüksek)',      tag: 'HD MP4' },
-            { kind: 'video',     opts: { maxHeight: 1080 },          label: 'Video İndir (1080p)',          tag: 'MP4' },
-            { kind: 'video',     opts: { audioFormat: 'mp3' },       label: 'Yalnızca Ses İndir',           tag: 'MP3' },
-            { kind: 'instagram', opts: { instagramMode: 'gallery' }, label: 'Fotoğraf / Galeri İndir',      tag: 'Görsel' }
-          ];
-
-      options.forEach((opt) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'oer-opt-btn';
-        b.innerHTML = `<span>${opt.label}</span><span class="oer-opt-tag">${opt.tag}</span>`;
-        b.addEventListener('click', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          sendDownload({
-            type: 'download', url: location.href, referer: location.href,
-            kind: opt.kind, options: opt.opts
-          }, (msg) => { statusEl.textContent = msg; setTimeout(() => { statusEl.textContent = ''; }, 2800); });
-        });
-        card.appendChild(b);
-      });
-
-      card.appendChild(statusEl);
-      card.querySelector('.oer-popup-close').addEventListener('click', () => card.classList.remove('open'));
 
       const trig = document.createElement('button');
       trig.type = 'button';
       trig.className = 'oer-btn';
       trig.textContent = `⬇ OER · ${matchedSite.name}`;
+
+      function renderCardOptions() {
+        const mediaInfo = H.detectMediaType({ url: location.href, element: document.body, hostname: location.hostname, site: matchedSite.site });
+        const spec = H.getDownloadMenuSpec(mediaInfo, { site: matchedSite.site, siteName: matchedSite.name, isTurkish: OER_IS_TR });
+        trig.textContent = `⬇ ${spec.triggerLabel}`;
+
+        card.innerHTML = '';
+        const head = document.createElement('div');
+        head.className = 'oer-popup-head';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'oer-popup-title';
+        titleEl.textContent = spec.title;
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'oer-popup-close';
+        closeBtn.title = OER_IS_TR ? 'Kapat' : 'Close';
+        closeBtn.textContent = '✕';
+        closeBtn.addEventListener('click', () => card.classList.remove('open'));
+        head.appendChild(titleEl);
+        head.appendChild(closeBtn);
+        card.appendChild(head);
+
+        const sub = document.createElement('div');
+        sub.className = 'oer-popup-sub';
+        sub.textContent = OER_IS_TR ? 'Tarayıcı oturumun otomatik kullanılır.' : 'Your browser session is used automatically.';
+        card.appendChild(sub);
+
+        const statusEl = document.createElement('div');
+        statusEl.className = 'oer-popup-status';
+
+        spec.options.forEach((opt) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'oer-opt-btn';
+          const lbl = document.createElement('span');
+          lbl.textContent = opt.label;
+          const tag = document.createElement('span');
+          tag.className = 'oer-opt-tag';
+          tag.textContent = opt.tag;
+          b.appendChild(lbl);
+          b.appendChild(tag);
+          b.addEventListener('click', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const dlUrl = (opt.useDirectPhotoUrl && mediaInfo.directPhotoUrl) ? mediaInfo.directPhotoUrl : location.href;
+            sendDownload({
+              type: 'download', url: dlUrl, referer: location.href,
+              kind: opt.kind, ...(opt.options ? { options: opt.options } : {})
+            }, (msg) => { statusEl.textContent = oerT(msg); setTimeout(() => { statusEl.textContent = ''; }, 2800); });
+          });
+          card.appendChild(b);
+        });
+        card.appendChild(statusEl);
+      }
+
       trig.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
+        if (!card.classList.contains('open')) renderCardOptions();
         card.classList.toggle('open');
       });
 

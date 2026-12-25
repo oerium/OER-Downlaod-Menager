@@ -62,7 +62,12 @@ final class DownloadStore: ObservableObject {
     init(settings: AppSettings, supportDirectory: URL? = nil) {
         self.settings = settings
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        supportDir = supportDirectory ?? base.appendingPathComponent("OER Download Manager", isDirectory: true)
+        #if MAC25_ISOLATED
+        let defaultSupport = base.appendingPathComponent("OER Download Manager Mac25", isDirectory: true)
+        #else
+        let defaultSupport = base.appendingPathComponent("OER Download Manager", isDirectory: true)
+        #endif
+        supportDir = supportDirectory ?? defaultSupport
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
         storeURL = supportDir.appendingPathComponent("downloads.json")
         load()
