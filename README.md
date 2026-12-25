@@ -3,9 +3,11 @@
 **macOS ve Windows için sıfır maliyetli, reklamsız, çok parçalı indirme ve medya stüdyosu.**  
 *Zero-cost, ad-free, multi-segment download manager & media studio for macOS and Windows.*
 
-**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.3.13 · **Lisans / License:** MIT (Ücretsiz / Free)
+**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.5.1 · **Lisans / License:** MIT (Ücretsiz / Free)
 
 [🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)
+
+![OER Download Manager v1.5.1 Yenilikler](docs/kurulum/07-v151-yenilikler.svg)
 
 ![OER Download Manager — 1 Dakikalık Kullanım Tanıtımı](docs/kurulum/OER-Download-Manager-Tanitim.gif)
 
@@ -19,11 +21,18 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 | İşletim Sistemi | İndirilecek Dosya (`Releases → Assets`) | Açıklama |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.3.13.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
-| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.3.13.exe` | Windows 10/11 kurulum sihirbazı |
-| **Windows (Taşınabilir)** | `OER-Download-Manager-1.3.13-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
+| **macOS** | `OER.Download.Manager.1.5.1.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
+| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.5.1.exe` | Windows 10/11 kurulum sihirbazı |
+| **Windows (Taşınabilir)** | `OER-Download-Manager-1.5.1-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
 
 ![.dmg ve .exe Nereden İndirilir (Türkçe)](docs/kurulum/00-nereden-indirilir-tr.svg)
+
+### `v1.5.1` Yenilikleri
+
+- **Akıllı Medya Türü Algılama (Fotoğraf / Video):** Açılan içerik fotoğrafsa **Fotoğraf İndir**, videoysa **Video İndir** seçeneği otomatik çıkar (X/Twitter, Instagram, YouTube ve genel web).
+- **YouTube A-B Döngüsü (Bölüm Tekrarlama):** YouTube oynatıcı çubuğundan başlangıç (A) ve bitiş (B) noktaları seçilerek belirli bir sahne tekrar tekrar çaldırılabilir; video değişince otomatik sıfırlanır.
+- **Gönderi Bazlı X & Instagram İndirme Düğmeleri:** Köşedeki sabit yüzen düğme kaldırıldı; her gönderinin kendi temiz indirme düğmesi doğrudan doğru gönderi bağlantısını yakalar.
+- **Ses Kısılma Düzeltmesi & Koşullu Güncelleme:** Oynatma olaylarında ses seviyesinin kendi kendine kısılması giderildi; üst çubuktaki Güncelle düğmesi yalnızca yeni sürüm bulunduğunda görünür.
 
 ### Öne Çıkan Özellikler
 
@@ -78,11 +87,18 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 | Operating System | File Under `Releases → Assets` | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.3.13.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
-| **Windows (Installer)** | `OER-Download-Manager-Setup-1.3.13.exe` | Standard Windows 10/11 installer |
-| **Windows (Portable)** | `OER-Download-Manager-1.3.13-Portable.exe` | Runs directly with zero installation |
+| **macOS** | `OER.Download.Manager.1.5.1.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
+| **Windows (Installer)** | `OER-Download-Manager-Setup-1.5.1.exe` | Standard Windows 10/11 installer |
+| **Windows (Portable)** | `OER-Download-Manager-1.5.1-Portable.exe` | Runs directly with zero installation |
 
 ![Where to Download .dmg and .exe (English)](docs/kurulum/00-where-to-download-en.svg)
+
+### What's New in `v1.5.1`
+
+- **Smart Photo vs. Video Detection:** Automatically displays **Download Photo** for images and **Download Video** for videos across X/Twitter, Instagram, YouTube, and general websites.
+- **YouTube A-B Loop:** Set start (A) and end (B) timestamps directly in the YouTube Studio Bar to repeat any section continuously; auto-resets on video change.
+- **Per-Post X & Instagram Buttons:** Replaced the fixed corner button with clean per-post download buttons that extract the exact post media URL.
+- **Audio Preservation Fix & Conditional Update:** Fixed unexpected volume drops during playback events; header Update button now appears only when a new release is available.
 
 ### Key Highlights
 
@@ -105,4 +121,4 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 - **macOS (`App/`):** Native Swift / SwiftUI, menu bar extra, 12-segment dynamic downloader, automatic `yt-dlp` / `deno` / `ffmpeg` / `gallery-dl` integration.
 - **Windows (`windows/`):** Electron 64-bit desktop app, system tray, shared `127.0.0.1:48219` local bridge.
-- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.4.3) communicating with both macOS and Windows apps over loopback.
+- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.5.0) communicating with both macOS and Windows apps over loopback.
