@@ -9,15 +9,19 @@ TOOLS="$ROOT/Tools"
 mkdir -p "$TOOLS"
 cd "$TOOLS"
 
-YTDLP_URL="${YTDLP_URL:-https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos}"
+if [[ ! -x yt-dlp-onedir/yt-dlp_macos ]]; then
+  archive=$(mktemp)
+  trap 'rm -f "$archive"' EXIT
+  curl -fsSL --retry 3 -o "$archive" https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos.zip
+  echo "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991  $archive" | shasum -a 256 -c -
+  unzip -qo "$archive" -d yt-dlp-onedir
+  chmod +x yt-dlp-onedir/yt-dlp_macos
+fi
+lipo yt-dlp-onedir/yt-dlp_macos -verify_arch arm64 x86_64
+./yt-dlp-onedir/yt-dlp_macos --version
+if [[ "${1:-}" == --yt-dlp-only ]]; then exit 0; fi
 FFMPEG_ARM64_URL="${FFMPEG_ARM64_URL:-https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip}"
 FFMPEG_X86_URL="${FFMPEG_X86_URL:-https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip}"
-
-if [[ ! -x yt-dlp ]]; then
-  echo "→ downloading yt-dlp…"
-  curl -fL --retry 3 -o yt-dlp "$YTDLP_URL"
-  chmod +x yt-dlp
-fi
 
 if [[ ! -x ffmpeg ]]; then
   echo "→ downloading ffmpeg (arm64)…"
@@ -35,8 +39,7 @@ if [[ ! -x ffmpeg ]]; then
   rm -rf _arm64 _x86 ffmpeg-arm64.zip ffmpeg-x86.zip
 fi
 
-xattr -cr yt-dlp ffmpeg 2>/dev/null || true
+xattr -cr ffmpeg 2>/dev/null || true
 echo "✓ Tools ready:"
-lipo -info yt-dlp ffmpeg 2>/dev/null || file yt-dlp ffmpeg
-./yt-dlp --version
+lipo -info ffmpeg
 ./ffmpeg -version | head -1

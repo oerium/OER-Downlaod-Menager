@@ -38,7 +38,7 @@ jobs:
               test "$(find . -name '*Setup*.exe' | wc -l)" = 1
               test "$(find . -name '*Portable*.exe' | wc -l)" = 1
               test "$(find . -name '*.dmg' | wc -l)" = 1
-              test "$(find . -name '*.zip' | wc -l)" = 1
+              test "$(find . -name '*.zip' | wc -l)" = 2
               sha256sum -- * | grep -v '  SHA256SUMS.txt$' | LC_ALL=C sort > ../actual
               LC_ALL=C sort SHA256SUMS.txt | diff - ../actual
               echo "build=false" >> "$GITHUB_OUTPUT"
@@ -69,6 +69,7 @@ jobs:
           echo "package.json=$PKG project.yml=$XC ref=$GITHUB_REF_NAME"
           [ "$PKG" = "$XC" ] || { echo "windows/package.json ile project.yml sürümü farklı"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then [ "v$PKG" = "$GITHUB_REF_NAME" ] || { echo "Etiket sürümle eşleşmiyor"; exit 1; }; fi
+          node -e 'const m=require("./Extension/manifest.json"); if(m.name!=="__MSG_extName__" || m.version!==process.argv[1]) process.exit(1)' "$PKG"
           echo "VERSION=$PKG" >> "$GITHUB_OUTPUT"
       - name: Eklenti ve Windows JS sözdizimi
         run: for f in Extension/*.js windows/*.js windows/engine/*.js; do node --check "$f"; done
@@ -87,7 +88,11 @@ jobs:
         run: |
           sh scripts/test-torrent.sh
           chmod +x ./kur.sh
+          zsh scripts/fetch-tools.sh --yt-dlp-only
           ./kur.sh
+          "build/OER Download Manager.app/Contents/Resources/yt-dlp-onedir/yt-dlp_macos" --version
+          zsh scripts/pack-extension.sh
+          mv "build/oer-download-manager-chrome-$VERSION.zip" "build/OER-Download-Manager-Extension-v$VERSION.zip"
           ls -lh build/
       - uses: actions/upload-artifact@v6
         with:
@@ -124,10 +129,10 @@ jobs:
           if ($packages.Count -ne 1) { throw 'Expected one setup executable' }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $base = $packages[0].FullName
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          if ($env:GITHUB_REF_TYPE -in @('tag','branch')) {
             $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.0/OER-Download-Manager-Setup-1.5.0.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne 'b3828f7b8a6fe508f21851285d14e294b7792e122f76612b4ba77e0599aeba3c') { throw 'Previous installer digest mismatch' }
+            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.1/OER-Download-Manager-Setup-1.5.1.exe' -OutFile $base
+            if ((Get-FileHash $base).Hash -ne 'afe01c3e66e8e076573ef8b47c86f5dad6c8cfb8189151ef48606ccad7b42ff8') { throw 'Previous installer digest mismatch' }
           }
           $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
           if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
@@ -135,7 +140,7 @@ jobs:
           if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
           $before = $targets[0].VersionInfo.ProductVersion
           Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('1.5.0','1.5.0.0')) { throw 'Wrong baseline' }
+          if ($env:GITHUB_REF_TYPE -in @('tag','branch') -and $before -notin @('1.5.1','1.5.1.0')) { throw 'Wrong baseline' }
           node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:
@@ -160,7 +165,7 @@ jobs:
           # #11: GitHub yüklerken boşlukları noktaya çevirir; özetler de AYNI adla üretilir
           mv "OER Download Manager $v.zip" "OER.Download.Manager.$v.zip"
           mv "OER Download Manager $v.dmg" "OER.Download.Manager.$v.dmg"
-          for file in "OER.Download.Manager.$v.zip" "OER.Download.Manager.$v.dmg" "OER-Download-Manager-Setup-$v.exe" "OER-Download-Manager-$v-Portable.exe"; do
+          for file in "OER-Download-Manager-Extension-v$v.zip" "OER.Download.Manager.$v.zip" "OER.Download.Manager.$v.dmg" "OER-Download-Manager-Setup-$v.exe" "OER-Download-Manager-$v-Portable.exe"; do
             test -s "$file"
           done
           sha256sum * > SHA256SUMS.txt
@@ -187,13 +192,3 @@ jobs:
           diff -rq release-assets verified
           (cd verified && sha256sum -c SHA256SUMS.txt)
           gh release edit "$GITHUB_REF_NAME" --draft=false
-      - name: Eski sürümleri temizle (son 5 sürüm korunur)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,createdAt \
-            -q 'sort_by(.createdAt) | reverse | .[5:] | .[].tagName' | while read -r tag; do
-            [ -n "$tag" ] || continue
-            echo "Eski sürüm siliniyor: $tag"
-            gh release delete "$tag" --repo "${{ github.repository }}" --yes || true
-          done

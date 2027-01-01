@@ -389,12 +389,18 @@
   }
 
   function sendDownload(payload, onToast) {
+    if (!api.runtime || !api.runtime.id) {
+      if (onToast) onToast('! Uzantı yenilendi — sayfayı yenile (⌘R)');
+      return;
+    }
     if (onToast) onToast('Gönderiliyor…');
     send(payload).then((r) => {
       if (r && r.ok) {
         if (onToast) onToast('✓ OER kuyruğuna eklendi');
+      } else if (!api.runtime || !api.runtime.id) {
+        if (onToast) onToast('! Uzantı yenilendi — sayfayı yenile (⌘R)');
       } else {
-        if (onToast) onToast('! OER Download Manager açık mı?');
+        if (onToast) onToast((r && r.error) ? `! ${String(r.error).slice(0, 60)}` : '! OER Download Manager açık mı?');
       }
     });
   }
@@ -541,7 +547,13 @@
     }
 
     function scanIG() {
-      document.querySelectorAll('article, [role="dialog"] article').forEach(mountInstagramPostButton);
+      const arts = document.querySelectorAll('article, [role="dialog"] article');
+      if (arts.length) {
+        arts.forEach(mountInstagramPostButton);
+      } else if (/^\/(p|reel|reels|tv)\//i.test(location.pathname)) {
+        const main = document.querySelector('main');
+        if (main && !main.querySelector('.oer-ig-post-btn')) mountInstagramPostButton(main);
+      }
     }
 
     let igTimer = null;
@@ -560,7 +572,7 @@
     injectOERStyles();
 
     function mountTweetButton(article) {
-      if (!article || article.querySelector('.oer-x-post-btn')) return;
+      if (!article || article.querySelector('.oer-x-post-btn, [data-testid=placementTracking]') || !article.querySelector('a[href*="/status/"] time')) return;
       const tweetUrl = H.extractPostUrl(article, { site: 'twitter', fallbackUrl: location.href, origin: location.origin });
       const mediaInfo = H.detectMediaType({ url: tweetUrl, element: article, hostname: location.hostname, site: 'twitter' });
       if (!mediaInfo.hasPhoto && !mediaInfo.hasVideo) return;
@@ -585,7 +597,7 @@
     }
 
     function scanTweets() {
-      document.querySelectorAll('article[data-testid="tweet"]').forEach(mountTweetButton);
+      document.querySelectorAll('article').forEach(mountTweetButton);
     }
 
     let xTimer = null;
@@ -630,18 +642,38 @@
 
     const abLoop = H.createABLoopController();
     let syncABLoopUI = () => {};
+    let notifyToast = () => {};
 
-    function getVideo() { return document.querySelector('video.html5-main-video'); }
+    function getYouTubeVideoId() {
+      try {
+        const u = new URL(location.href);
+        const v = u.searchParams.get('v');
+        if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+        const m = u.pathname.match(/^\/shorts\/([a-zA-Z0-9_-]{11})/);
+        if (m) return m[1];
+      } catch {}
+      return '';
+    }
+
+    function getVideo() {
+      const activeShortVid = document.querySelector('ytd-reel-video-renderer[is-active] video.html5-main-video');
+      return activeShortVid || document.querySelector('video.html5-main-video');
+    }
 
     let preferredRate = 1, hasRate = false;
-    let sponsorEnabled = false;
+    let sponsorEnabled = true;
     let currentVideo = '';
     let ranges = [];
     const skipped = new Set();
+    let sponsorRetryTimer = null;
     const inAd = () => Boolean(document.querySelector('#movie_player.ad-showing, #movie_player.ad-interrupting'));
     function syncControls() {
       document.getElementById('oer-btn-wheel')?.classList.toggle('active', ytPrefs.wheelVolume);
-      document.getElementById('oer-btn-sponsor')?.classList.toggle('active', sponsorEnabled);
+      const spBtn = document.getElementById('oer-btn-sponsor');
+      if (spBtn) {
+        spBtn.classList.toggle('active', sponsorEnabled);
+        spBtn.textContent = sponsorEnabled ? (ranges.length ? `Sponsor (${ranges.length})` : 'Sponsor') : 'Sponsor';
+      }
       const btn = document.getElementById('oer-btn-speed');
       if (btn) {
         btn.textContent = preferredRate + 'x';
@@ -653,51 +685,143 @@
       const video = getVideo();
       H.applyPlaybackPreferences(video, { hasRate, preferredRate, inAd: inAd() });
     }
-    async function refreshSponsors() {
-      const id = new URL(location.href).searchParams.get('v') || '';
+    const SPONSOR_CHAPTER_RE = /(?:^|[\s\-–—:|(\[])(sponsor(?:luk|lu|ed)?|reklam(?:lar)?|iş\s*birliği|is\s*birligi|işbirliği|tanıtım|ürün\s*yerleştirme|paid\s*promotion|ad\s*read|promo)(?:$|[\s\-–—:.)\]])/i;
+    function extractChapterSponsorRanges(v) {
+      const found = [];
+      try {
+        const items = Array.from(document.querySelectorAll('ytd-macro-markers-list-item-renderer'));
+        if (items.length) {
+          const parsed = items.map(el => {
+            const title = (el.querySelector('h4, #details h4, .macro-markers')?.textContent || '').trim();
+            const tTxt = (el.querySelector('#time, .time')?.textContent || '').trim();
+            const sec = parseSec(tTxt);
+            return { title, sec };
+          }).filter(x => x.sec !== null).sort((a, b) => a.sec - b.sec);
+          const dur = (v && Number.isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+          for (let i = 0; i < parsed.length; i++) {
+            if (SPONSOR_CHAPTER_RE.test(parsed[i].title)) {
+              const start = parsed[i].sec;
+              const end = (i + 1 < parsed.length) ? parsed[i + 1].sec : (dur > start ? dur : start + 45);
+              if (end > start + 2) found.push([start, end, 'sponsor']);
+            }
+          }
+        }
+      } catch {}
+      return found;
+    }
+    async function refreshSponsors(force = false) {
+      const id = getYouTubeVideoId();
       abLoop.onVideoChange(id);
       syncABLoopUI();
-      if (id === currentVideo) return;
-      currentVideo = id;
-      ranges = [];
-      skipped.clear();
-      if (!sponsorEnabled || !id || !/^[a-zA-Z0-9_-]{11}$/.test(id)) return;
+      if (!force && id === currentVideo && ranges.length > 0) return;
+      if (id !== currentVideo) {
+        currentVideo = id;
+        ranges = [];
+        skipped.clear();
+      }
+      if (sponsorRetryTimer) { clearTimeout(sponsorRetryTimer); sponsorRetryTimer = null; }
+      if (!sponsorEnabled || !id || !/^[a-zA-Z0-9_-]{11}$/.test(id)) { syncControls(); return; }
       const result = await send({type:'sponsorSegments', id});
-      if (sponsorEnabled && currentVideo === id && Array.isArray(result)) ranges = result;
+      if (sponsorEnabled && currentVideo === id) {
+        const apiSegs = Array.isArray(result) ? result : [];
+        const chapSegs = extractChapterSponsorRanges(getVideo());
+        ranges = apiSegs.concat(chapSegs).sort((a, b) => a[0] - b[0]);
+        syncControls();
+        checkAndSkipSponsor(getVideo());
+        if (!ranges.length && !force) {
+          sponsorRetryTimer = setTimeout(() => {
+            if (sponsorEnabled && currentVideo === id && !ranges.length) refreshSponsors(true);
+          }, 2500);
+        }
+      }
     }
+    function checkAndSkipSponsor(v) {
+      if (!v || !sponsorEnabled || v.seeking || inAd()) return;
+      if (getYouTubeVideoId() !== currentVideo) return;
+      if (!ranges.length) {
+        const chTitle = (document.querySelector('.ytp-chapter-title-content')?.textContent || '').trim();
+        if (chTitle && SPONSOR_CHAPTER_RE.test(chTitle)) {
+          const chapSegs = extractChapterSponsorRanges(v);
+          if (chapSegs.length) { ranges = chapSegs; syncControls(); }
+        }
+      }
+      if (!ranges.length) return;
+      const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : Infinity;
+      const now = v.currentTime;
+      for (const seg of ranges) {
+        const start = seg[0], end = seg[1], cat = seg[2] || 'sponsor';
+        const key = `${Math.round(start * 10)}-${Math.round(end * 10)}`;
+        const lookaheadStart = Math.max(0, start - 0.18);
+        const safeEnd = Math.min(end, Number.isFinite(dur) ? Math.max(0, dur - 0.05) : end);
+        if (now >= lookaheadStart && now < safeEnd - 0.05 && !skipped.has(key)) {
+          skipped.add(key);
+          v.currentTime = safeEnd;
+          const lbl = cat === 'selfpromo' ? 'Tanıtım bölümü atlandı'
+            : cat === 'interaction' ? 'Hatırlatma bölümü atlandı'
+            : 'Sponsor bölümü atlandı';
+          notifyToast(lbl);
+          break;
+        }
+      }
+    }
+    setInterval(() => {
+      if (sponsorEnabled && !document.hidden) checkAndSkipSponsor(getVideo());
+    }, 250);
     api.storage.local.get(['oerRate','oerWheel','oerSponsor']).then(p => {
       ytPrefs.wheelVolume = p.oerWheel === true;
-      sponsorEnabled = p.oerSponsor === true;
+      sponsorEnabled = p.oerSponsor !== false;
       if (Number.isFinite(p.oerRate) && p.oerRate >= 0.25 && p.oerRate <= 4) { preferredRate = p.oerRate; hasRate = true; }
       syncControls();
       applyPlayback();
-      refreshSponsors();
+      refreshSponsors(true);
     }).catch(()=>{});
     document.addEventListener('yt-navigate-finish', () => {
-      const nextId = new URL(location.href).searchParams.get('v') || '';
+      const nextId = getYouTubeVideoId();
       abLoop.onVideoChange(nextId);
       syncABLoopUI();
-      refreshSponsors();
+      refreshSponsors(true);
+      mountShortsDownloadButtons();
     });
-    for (const event of ['loadedmetadata','playing']) document.addEventListener(event, e=>{
-      if (e.target === getVideo()) { applyPlayback(); refreshSponsors(); }
+    for (const event of ['loadedmetadata','loadeddata','playing']) document.addEventListener(event, e=>{
+      if (e.target === getVideo()) { applyPlayback(); refreshSponsors(false); checkAndSkipSponsor(e.target); }
     },true);
     document.addEventListener('timeupdate', e=>{
       const v = e.target;
       if (v !== getVideo() || inAd()) return;
       // Madde 19: Pürüzsüz A–B Döngü (timeupdate tabanlı, ses/hıza dokunmaz)
       if (abLoop.handleTimeUpdate(v)) return;
-      if (!sponsorEnabled || !ranges.length || v.seeking ||
-          new URL(location.href).searchParams.get('v') !== currentVideo) return;
-      for (const [start,end] of ranges) {
-        if (v.currentTime >= start && v.currentTime < end && end <= v.duration && !skipped.has(start)) {
-          skipped.add(start);
-          v.currentTime = end;
-          showToast('Sponsor bölümü atlandı');
-          break;
-        }
-      }
+      checkAndSkipSponsor(v);
     },true);
+
+    // Madde 25: YouTube Shorts Doğrudan İndirme Butonu
+    function mountShortsDownloadButtons() {
+      if (!/^\/shorts\//i.test(location.pathname)) return;
+      const renderers = document.querySelectorAll('ytd-reel-video-renderer');
+      renderers.forEach((renderer) => {
+        const actions = renderer.querySelector('#actions, reel-action-bar-view-model');
+        if (!actions || actions.querySelector('.oer-shorts-dl-btn')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'oer-post-btn oer-shorts-dl-btn';
+        btn.title = OER_IS_TR ? 'Bu YouTube Shorts videosunu indir' : 'Download this YouTube Short';
+        btn.style.cssText = 'margin:8px auto 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:48px;height:48px;border-radius:50%;background:rgba(16,185,129,0.92);color:#fff;border:none;cursor:pointer;font-size:10px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
+        btn.innerHTML = `${DL_SVG}<span style="font-size:9px;line-height:1;">${OER_IS_TR ? 'İndir' : 'DL'}</span>`;
+        btn.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const shortId = getYouTubeVideoId();
+          const shortUrl = shortId ? `https://www.youtube.com/shorts/${shortId}` : location.href;
+          openAnchoredPostPopup(btn, { postEl: renderer, site: 'youtube', siteName: 'YouTube Shorts', url: shortUrl });
+        });
+        actions.prepend(btn);
+      });
+    }
+    let shortsObsTimer = null;
+    new MutationObserver(() => {
+      if (!/^\/shorts\//i.test(location.pathname)) return;
+      if (shortsObsTimer) return;
+      shortsObsTimer = setTimeout(() => { shortsObsTimer = null; mountShortsDownloadButtons(); }, 220);
+    }).observe(document.documentElement, { childList: true, subtree: true });
+    mountShortsDownloadButtons();
 
     function parseSec(s) {
       if (!s) return null;
@@ -818,6 +942,7 @@
       toast.className = 'oer-yt-toast';
       let toastTimer = null;
       const showToast = (msg) => {
+        notifyToast = showToast;
         toast.textContent = msg;
         toast.classList.add('show');
         clearTimeout(toastTimer);
@@ -1260,13 +1385,12 @@
       sponsor.classList.toggle('active',sponsorEnabled);
       sponsor.onclick = async e=>{
         e.stopPropagation();
-        if (!sponsorEnabled && !confirm('Sponsor bölümleri otomatik atlansın mı? SponsorBlock hizmetine video kimliği özetinin ilk dört karakteri gönderilir.')) return;
         sponsorEnabled=!sponsorEnabled;
         currentVideo='';
         ranges=[];
         syncControls();
         await api.storage.local.set({oerSponsor:sponsorEnabled});
-        await refreshSponsors();
+        await refreshSponsors(true);
       };
       rightGroup.appendChild(sponsor);
       const speedBtn = document.createElement('button');

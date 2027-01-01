@@ -11,6 +11,8 @@ enum VideoDownloader {
     static func locateYtDlp(custom: String) -> String? {
         let candidates = [
             custom,
+            ToolInstaller.userYtDlpOnedirPath,
+            helpersDirectory.deletingLastPathComponent().appendingPathComponent("Resources/yt-dlp-onedir/yt-dlp_macos").path,
             ToolInstaller.userYtDlpPath,
             helpersDirectory.appendingPathComponent("yt-dlp").path,
             "/opt/homebrew/bin/yt-dlp",
@@ -201,10 +203,11 @@ enum VideoDownloader {
             || !(mediaOptions?.trimEnd?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
         var args = [
+            "-4", "--socket-timeout", "10",
             "--newline", isPlaylist ? "--yes-playlist" : "--no-playlist", "--no-colors", "--progress", "--no-simulate", "--no-mtime", "--no-quiet",
             "--encoding", "utf-8",
-            "--retries", "10",
-            "--fragment-retries", "10",
+            "--retries", "5",
+            "--fragment-retries", "5",
             "-o", outputTemplate,
             "--progress-template",
             "download:DMP|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
@@ -212,7 +215,7 @@ enum VideoDownloader {
             "--print", "before_dl:OERFMT|%(resolution)s|%(ext)s|%(vcodec)s|%(acodec)s|%(filesize_approx)s|%(format_id)s|%(duration)s|%(height)s",
         ]
         if forceIpv4ClearCache {
-            args += ["-4", "--rm-cache-dir"]
+            args += ["--rm-cache-dir"]
         }
         if !hasTrim {
             args += ["-N", Self.isYouTube(url) ? "8" : "12", "--buffer-size", "16K", "--http-chunk-size", "10M"]
@@ -283,7 +286,9 @@ enum VideoDownloader {
         if let ua = headers["User-Agent"], !ua.isEmpty { args += ["--user-agent", ua] }
         if let ref = headers["Referer"], !ref.isEmpty { args += ["--referer", ref] }
         if useCookies, let cf = mergedCookieFile(itemCookies: cookieFile, targetHost: url.host) { args += ["--cookies", cf] }
-        if let deno = locateDeno() { args += ["--js-runtimes", "deno:" + deno, "--remote-components", "ejs:github"] }
+        if Self.isYouTube(url), let deno = locateDeno() {
+            args += ["--js-runtimes", "deno:" + deno, "--remote-components", "ejs:github"]
+        }
         args.append(url.absoluteString)
         p.arguments = args
         p.environment = environment()

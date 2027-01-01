@@ -186,6 +186,10 @@ for tool in yt-dlp ffmpeg gallery-dl; do
   fi
 done
 
+if [ -x "$ROOT/Tools/yt-dlp-onedir/yt-dlp_macos" ]; then
+  ditto "$ROOT/Tools/yt-dlp-onedir" "$APP_BUNDLE/Contents/Resources/yt-dlp-onedir"
+fi
+
 # 7. Kod imzalama ve doğrulama
 echo "▶ Kod imzalama doğrulanıyor..."
 codesign --force --deep --sign - "$APP_BUNDLE"

@@ -138,12 +138,51 @@ function stopProgress() {
   if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
 }
 
-async function cookiesFor(url) {
+async function cookiesFor(url, referer) {
   try {
-    const list = await api.cookies.getAll({ url });
+    const targets = new Set();
+    if (url) targets.add(url);
+    if (referer && new URL(referer).origin === new URL(url).origin) targets.add(referer);
+    for (const u of Array.from(targets)) {
+      try {
+        const h = new URL(u).hostname.toLowerCase();
+        const matches = domain => h === domain || h.endsWith('.' + domain);
+        if (h === 'x.com' || h.endsWith('.x.com') || matches('twimg.com')) {
+          targets.add('https://x.com/');
+          targets.add('https://twitter.com/');
+        } else if (h === 'twitter.com' || h.endsWith('.twitter.com')) {
+          targets.add('https://twitter.com/');
+          targets.add('https://x.com/');
+        } else if (matches('instagram.com') || matches('cdninstagram.com')) {
+          targets.add('https://www.instagram.com/');
+        } else if (matches('tiktok.com') || matches('tiktokcdn.com')) {
+          targets.add('https://www.tiktok.com/');
+        } else if (matches('facebook.com') || matches('fbcdn.net') || matches('fb.watch')) {
+          targets.add('https://www.facebook.com/');
+        } else if (matches('pinterest.com') || matches('pinimg.com') || matches('pin.it')) {
+          targets.add('https://www.pinterest.com/');
+          targets.add('https://tr.pinterest.com/');
+        }
+      } catch {}
+    }
+    const seen = new Set();
+    const merged = [];
+    let direct = [];
+    for (const t of targets) {
+      try {
+        const list = await api.cookies.getAll({ url: t });
+        if (t === url) direct = list;
+        for (const c of list) {
+          const key = `${c.domain}|${c.path}|${c.name}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(c);
+        }
+      } catch {}
+    }
     return {
-      header: list.map((c) => `${c.name}=${c.value}`).join('; '),
-      list: list.map((c) => ({
+      header: direct.map((c) => `${c.name}=${c.value}`).join('; '),
+      list: merged.map((c) => ({
         name: c.name, value: c.value, domain: c.domain, path: c.path,
         secure: !!c.secure, expirationDate: c.expirationDate || 0,
       })),
@@ -163,7 +202,7 @@ function notify(title, message) {
 
 async function sendToApp({ url, filename, referer, kind, options }) {
   const settings = await getSettings();
-  const ck = await cookiesFor(url);
+  const ck = await cookiesFor(url, referer);
   const payload = {
     url, filename: filename || '', referer: referer || '', kind: kind || 'file',
     userAgent: navigator.userAgent, cookieHeader: ck.header, cookies: ck.list,
@@ -458,21 +497,28 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       switch (msg?.type) {
         case 'sponsorSegments': {
           const id = msg.id;
+          const spPref = await api.storage.local.get('oerSponsor');
           if (!/^https:\/\/(www\.|m\.)?youtube\.com\//.test(sender.url || '') ||
               typeof id !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(id) ||
-              !(await api.storage.local.get('oerSponsor')).oerSponsor) {
+              spPref.oerSponsor === false) {
             sendResponse([]); return;
           }
           const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
           const prefix = Array.from(new Uint8Array(hash,0,2), b=>b.toString(16).padStart(2,'0')).join('');
+          const allowedCats = new Set(['sponsor', 'selfpromo', 'exclusive_access', 'interaction']);
+          const catsParam = encodeURIComponent(JSON.stringify(Array.from(allowedCats)));
           try {
-            const response = await fetch('https://sponsor.ajay.app/api/skipSegments/'+prefix+'?category=sponsor',
-              {credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
+            const response = await fetch('https://sponsor.ajay.app/api/skipSegments/'+prefix+'?categories='+catsParam,
+              {credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(7000)});
             const data = response.ok ? await response.json() : [];
             const segments = data.find(row=>row.videoID===id)?.segments || [];
-            sendResponse(segments.filter(s=>s.category==='sponsor' && s.actionType==='skip' &&
-              Array.isArray(s.segment) && s.segment.length===2 && s.segment.every(Number.isFinite) &&
-              s.segment[0]>=0 && s.segment[1]>s.segment[0]).map(s=>s.segment));
+            const clean = segments
+              .filter(s => allowedCats.has(s.category) && (s.actionType === 'skip' || s.actionType === 'mute') &&
+                Array.isArray(s.segment) && s.segment.length === 2 && s.segment.every(Number.isFinite) &&
+                s.segment[0] >= 0 && s.segment[1] > s.segment[0])
+              .map(s => [s.segment[0], s.segment[1], s.category])
+              .sort((a, b) => a[0] - b[0]);
+            sendResponse(clean);
           } catch { sendResponse([]); }
           return;
         }

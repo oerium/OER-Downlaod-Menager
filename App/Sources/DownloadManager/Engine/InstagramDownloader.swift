@@ -87,17 +87,16 @@ enum InstagramDownloader {
         var args = [
             "-D", targetDir.path,
             "--no-mtime",
-            "--retries", "4",
+            "--retries", "3",
             "-o", "extractor.instagram.videos=true",
-            "-o", "extractor.instagram.include=all",
             "-o", "downloader.http.chunk-size=1048576",
-            "-o", "downloader.http.timeout=20",
+            "-o", "downloader.http.timeout=10",
         ]
 
         if mode == "stories" {
             args += ["-o", "extractor.instagram.stories=true", "-o", "extractor.instagram.highlights=true"]
         } else if mode == "profile" {
-            args += ["-o", "extractor.instagram.posts=true", "-o", "extractor.instagram.reels=true"]
+            args += ["-o", "extractor.instagram.include=all", "-o", "extractor.instagram.posts=true", "-o", "extractor.instagram.reels=true"]
         }
 
         if speedLimitKBps > 0 {

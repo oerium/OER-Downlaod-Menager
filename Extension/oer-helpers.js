@@ -485,10 +485,28 @@
           if (abs) return abs;
         }
       } else if (site === 'instagram') {
-        const postLink = safeQuery(postEl, 'a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"], a[href*="/stories/"]');
-        if (postLink) {
-          const abs = toAbs(getAttr(postLink, 'href'));
-          if (abs) return abs.split('?')[0];
+        const isValidIgMediaPath = (p) => {
+          if (!p) return false;
+          if (/\/reels\/audio\//i.test(p) || /\/audio\//i.test(p) || /\/liked_by\b/i.test(p)) return false;
+          return /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]{5,}/i.test(p) || /^\/stories\/[^/]+\/\d+/i.test(p);
+        };
+        const extractValid = (el) => {
+          const abs = toAbs(getAttr(el, 'href'));
+          if (!abs) return '';
+          const clean = abs.split(/[?#]/)[0];
+          const pathOnly = clean.replace(/^https?:\/\/[^/]+/i, '');
+          return isValidIgMediaPath(pathOnly) ? clean : '';
+        };
+        // 1. Prefer the link wrapping <time> (always points to the actual post/reel, never the audio credit)
+        const timeEl = safeQuery(postEl, 'time');
+        const timeLink = timeEl && typeof timeEl.closest === 'function' ? timeEl.closest('a[href]') : null;
+        const fromTime = timeLink ? extractValid(timeLink) : '';
+        if (fromTime) return fromTime;
+        // 2. Otherwise scan all links inside postEl, skipping /reels/audio/
+        const allLinks = safeQueryAll(postEl, 'a[href*="/p/"], a[href*="/reel/"], a[href*="/tv/"], a[href*="/stories/"]');
+        for (let i = 0; i < allLinks.length; i++) {
+          const valid = extractValid(allLinks[i]);
+          if (valid) return valid;
         }
       }
     }

@@ -43,6 +43,7 @@ final class DownloadStore: ObservableObject {
     private var galleryDLWaiters: [UUID] = []
     private var galleryDLPrompting = false
     /// Video downloads that are retried without cookies after YouTube rejected the signed-in client.
+    private var instagramFallbacks: Set<UUID> = []
     private var cookielessVideos: Set<UUID> = []
     /// Video trim downloads that failed with --force-keyframes-at-cuts and are retried without it.
     private var noKeyframeTrimVideos: Set<UUID> = []
@@ -714,7 +715,20 @@ final class DownloadStore: ObservableObject {
                 },
                 onFinish: { [weak self] result in
                     DispatchQueue.main.async {
-                        self?.handleVideoFinish(id: id, result)
+                        guard let self else { return }
+                        if case .failure = result,
+                           fileCount == 0,
+                           (mode == "post" || mode == "reel" || mode == "auto"),
+                           VideoDownloader.locateYtDlp(custom: self.settings.ytdlpPath) != nil,
+                           let current = self.items.first(where: { $0.id == id }), current.state == .downloading,
+                           self.instagramFallbacks.insert(id).inserted {
+                            self.update(id) {
+                                $0.stage = String(localized: "gallery-dl başarısız oldu, yt-dlp ile deneniyor…")
+                            }
+                            self.startVideo(current)
+                            return
+                        }
+                        self.handleVideoFinish(id: id, result)
                     }
                 }
             )
@@ -1007,7 +1021,7 @@ final class DownloadStore: ObservableObject {
         case .failure(let e):
             let lowerErr = e.localizedDescription.lowercased()
             // Instagram fotoğraf/albüm bağlantısı yanlışlıkla yt-dlp'ye düşerse otomatik olarak gallery-dl'ye yönlendir
-            if InstagramDownloader.isInstagram(item.url),
+            if !instagramFallbacks.contains(id), InstagramDownloader.isInstagram(item.url),
                (lowerErr.contains("no video formats found") || lowerErr.contains("there is no video")) {
                 var opts = item.mediaOptions ?? MediaDownloadOptions()
                 opts.instagramMode = "post"
@@ -1111,6 +1125,7 @@ final class DownloadStore: ObservableObject {
     func resume(_ id: UUID) {
         guard let i = index(of: id), [.paused, .failed, .cancelled].contains(items[i].state) else { return }
         update(id) { $0.state = .queued; $0.errorMessage = nil; $0.lastHTTPStatus = nil }
+        instagramFallbacks.remove(id)
         cookielessVideos.remove(id)
         noKeyframeTrimVideos.remove(id)
         ipv4RetriedVideos.remove(id)

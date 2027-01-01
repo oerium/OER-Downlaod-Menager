@@ -11,12 +11,14 @@ final class ToolInstaller: ObservableObject {
     @Published var message: String?
     @Published var installedVersion: String?
 
-    static let ytDlpURL = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos")!
+    static let ytDlpURL = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos.zip")!
 
     static var binDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base.appendingPathComponent("OER Download Manager/bin", isDirectory: true)
     }
+    static var userYtDlpOnedirDirectory: URL { binDirectory.appendingPathComponent("yt-dlp-onedir", isDirectory: true) }
+    static var userYtDlpOnedirPath: String { userYtDlpOnedirDirectory.appendingPathComponent("yt-dlp_macos").path }
     static var userYtDlpPath: String { binDirectory.appendingPathComponent("yt-dlp").path }
     static var userDenoPath: String { binDirectory.appendingPathComponent("deno").path }
     static var userFfmpegPath: String { binDirectory.appendingPathComponent("ffmpeg").path }
@@ -149,7 +151,8 @@ final class ToolInstaller: ObservableObject {
         guard settings.autoUpdateYtDlp, settings.ytdlpPath.isEmpty,
               let path = VideoDownloader.locateYtDlp(custom: "") else { return nil }
         let bundled = VideoDownloader.helpersDirectory.appendingPathComponent("yt-dlp").path
-        return path == userYtDlpPath || path == bundled ? path : nil
+        let bundledOnedir = VideoDownloader.helpersDirectory.deletingLastPathComponent().appendingPathComponent("Resources/yt-dlp-onedir/yt-dlp_macos").path
+        return (path == userYtDlpOnedirPath || path == userYtDlpPath || path == bundled || path == bundledOnedir) ? path : nil
     }
 
     /// Asks GitHub for the latest yt-dlp release and compares it with the managed copy.
@@ -247,27 +250,64 @@ final class ToolInstaller: ObservableObject {
 
     private func installDownloaded() -> Result<String, Error> {
         let fm = FileManager.default
-        let tmp = Self.binDirectory.appendingPathComponent(".yt-dlp.download")
-        let dest = Self.binDirectory.appendingPathComponent("yt-dlp")
+        let tmpZip = Self.binDirectory.appendingPathComponent(".yt-dlp.download")
+        let stageDir = Self.binDirectory.appendingPathComponent(".yt-dlp-onedir-stage", isDirectory: true)
+        let destDir = Self.userYtDlpOnedirDirectory
+        let backupDir = Self.binDirectory.appendingPathComponent(".yt-dlp-onedir-old", isDirectory: true)
         do {
-            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmp.path)
-            // Remove quarantine so Gatekeeper lets us execute it.
+            if fm.fileExists(atPath: stageDir.path) { try? fm.removeItem(at: stageDir) }
+            try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+
+            let listing = UpdateChecker.run("/usr/bin/zipinfo", ["-1", tmpZip.path])
+            let names = listing.out.split(whereSeparator: \.isNewline)
+            guard listing.status == 0, names.contains("yt-dlp_macos"),
+                  names.allSatisfy({ !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }) else {
+                throw DownloadFailure(message: String(localized: "Invalid yt-dlp archive."))
+            }
+            let uz = Process()
+            uz.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            uz.arguments = ["-q", "-o", tmpZip.path, "-d", stageDir.path]
+            uz.standardError = FileHandle.nullDevice
+            try uz.run(); uz.waitUntilExit()
+            guard uz.terminationStatus == 0 else {
+                throw DownloadFailure(message: String(localized: "Downloaded yt-dlp archive could not be extracted."))
+            }
+
+            let stagedBin = stageDir.appendingPathComponent("yt-dlp_macos")
+            guard fm.fileExists(atPath: stagedBin.path) else {
+                throw DownloadFailure(message: String(localized: "yt-dlp_macos executable missing in archive."))
+            }
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stagedBin.path)
+
+            // Remove quarantine recursively so macOS XProtect caches the extracted dylibs once (0.39s startup).
             let x = Process()
             x.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-            x.arguments = ["-d", "com.apple.quarantine", tmp.path]
+            x.arguments = ["-dr", "com.apple.quarantine", stageDir.path]
             x.standardError = FileHandle.nullDevice
-            try? x.run(); x.waitUntilExit()
-            versionCache[tmp.path] = nil
-            guard let v = version(of: tmp.path), !v.isEmpty else {
-                try? fm.removeItem(at: tmp)
+            try x.run(); x.waitUntilExit()
+
+            versionCache[stagedBin.path] = nil
+            guard let v = version(of: stagedBin.path), !v.isEmpty else {
                 throw DownloadFailure(message: String(localized: "The downloaded yt-dlp binary could not be executed."))
             }
-            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-            try fm.moveItem(at: tmp, to: dest)
-            versionCache[dest.path] = v
+
+            if fm.fileExists(atPath: backupDir.path) { try? fm.removeItem(at: backupDir) }
+            if fm.fileExists(atPath: destDir.path) { try fm.moveItem(at: destDir, to: backupDir) }
+            do {
+                try fm.moveItem(at: stageDir, to: destDir)
+                if fm.fileExists(atPath: backupDir.path) { try? fm.removeItem(at: backupDir) }
+            } catch {
+                if fm.fileExists(atPath: backupDir.path), !fm.fileExists(atPath: destDir.path) {
+                    try? fm.moveItem(at: backupDir, to: destDir)
+                }
+                throw error
+            }
+            try? fm.removeItem(at: tmpZip)
+            versionCache[Self.userYtDlpOnedirPath] = v
             return .success(v)
         } catch {
-            try? fm.removeItem(at: tmp)
+            try? fm.removeItem(at: tmpZip)
+            try? fm.removeItem(at: stageDir)
             return .failure(error)
         }
     }
@@ -453,7 +493,7 @@ final class ToolInstaller: ObservableObject {
             x.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
             x.arguments = ["-d", "com.apple.quarantine", bin.path]
             x.standardError = FileHandle.nullDevice
-            try? x.run(); x.waitUntilExit()
+            try x.run(); x.waitUntilExit()
             versionCache["\(bin.path)|-version"] = nil
             guard let v = version(of: bin.path, flag: "-version"), !v.isEmpty else {
                 throw DownloadFailure(message: String(localized: "İndirilen ffmpeg çalıştırılamadı."))

@@ -41,7 +41,7 @@ fi
 VERSION="$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1)"
 
 echo "▶ Tools (yt-dlp, ffmpeg)"
-[[ -x Tools/yt-dlp && -x Tools/ffmpeg ]] || scripts/fetch-tools.sh
+[[ -x Tools/yt-dlp-onedir/yt-dlp_macos && -x Tools/ffmpeg ]] || scripts/fetch-tools.sh
 
 echo "▶ Icons"
 mkdir -p "$BUILD"
@@ -80,6 +80,7 @@ else
   cp "$BUILD/oer-download-manager-firefox-$EXT_VERSION.xpi" "$APP/Contents/Resources/FirefoxExtension-unsigned.xpi"
 fi
 
+ditto Tools/yt-dlp-onedir "$APP/Contents/Resources/yt-dlp-onedir"
 echo "▶ Code signing ($IDENTITY)"
 # Notarization requires a secure timestamp; ad-hoc signatures cannot have one.
 if [[ "$IDENTITY" == "-" ]]; then TS="--timestamp=none"; else TS="--timestamp"; fi
@@ -103,7 +104,8 @@ codesign --force --options runtime $TS \
 codesign --force --options runtime $TS \
   --entitlements App/App.entitlements \
   --sign "$IDENTITY" "$APP"
-codesign --verify --deep --strict "$APP" && echo "  signature verified"
+codesign --verify --deep --strict "$APP"
+echo "  signature verified"
 
 if (( ${#NOTARY_AUTH} )) && [[ "$IDENTITY" != "-" ]]; then
   echo "▶ Notarization — app"
