@@ -2,9 +2,9 @@
 
 Bağlantıyı yapıştır veya tarayıcıdaki indirme düğmesini kullan. Videonun tamamını, seçtiğin bir bölümü ya da yalnızca sesi kaydet.
 
-[macOS DMG](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER.Download.Manager.1.5.2.dmg) · [Windows Setup](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER-Download-Manager-Setup-1.5.2.exe) · [Windows Portable](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER-Download-Manager-1.5.2-Portable.exe) · [Extension ZIP](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER-Download-Manager-Extension-v1.5.2.zip)
+[macOS DMG](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER.Download.Manager.1.5.3.dmg) · [Windows Setup](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Setup-1.5.3.exe) · [Windows Portable](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-1.5.3-Portable.exe) · [Extension ZIP](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Extension-v1.5.3.zip)
 
-**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.5.2 · **Lisans / License:** MIT (Ücretsiz / Free)
+**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.5.3 · **Lisans / License:** MIT (Ücretsiz / Free)
 
 [🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)
 
@@ -22,11 +22,15 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 | İşletim Sistemi | İndirilecek Dosya (`Releases → Assets`) | Açıklama |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.5.2.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
-| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.5.2.exe` | Windows 10/11 kurulum sihirbazı |
-| **Windows (Taşınabilir)** | `OER-Download-Manager-1.5.2-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
+| **macOS** | `OER.Download.Manager.1.5.3.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
+| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.5.3.exe` | Windows 10/11 kurulum sihirbazı |
+| **Windows (Taşınabilir)** | `OER-Download-Manager-1.5.3-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
 
 ![.dmg ve .exe Nereden İndirilir (Türkçe)](docs/kurulum/00-nereden-indirilir-tr.svg)
+
+### 1.5.3 · X / Twitter
+
+Tekil gönderilerde eksik indirme düğmesi ve bazı fotoğraflarda çift düğme sorunu düzeltildi. Güncellemeden sonra açık X sekmelerini yenile.
 
 ### 1.5.2 · Aralık seçerek indirme
 
@@ -64,7 +68,7 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 Chrome, Edge, Opera, Brave ve Firefox ile tam uyumludur (`127.0.0.1:48219` yerel köprüsü):
 
-[Eklenti ZIP paketini](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER-Download-Manager-Extension-v1.5.2.zip) çıkar veya aşağıdaki adımlarla uygulamadaki klasörü kullan.
+[Eklenti ZIP paketini](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Extension-v1.5.3.zip) çıkar veya aşağıdaki adımlarla uygulamadaki klasörü kullan.
 
 1. Uygulama içinden **Ayarlar → Tarayıcı Eklentileri → Eklenti Klasörünü Göster** seçeneğini aç.
 2. Tarayıcında `chrome://extensions` (veya `edge://extensions` / `brave://extensions`) adresine git ve sağ üstten **Geliştirici Modu**'nu aç.
@@ -94,11 +98,15 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 | Operating System | File Under `Releases → Assets` | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.5.2.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
-| **Windows (Installer)** | `OER-Download-Manager-Setup-1.5.2.exe` | Standard Windows 10/11 installer |
-| **Windows (Portable)** | `OER-Download-Manager-1.5.2-Portable.exe` | Runs directly with zero installation |
+| **macOS** | `OER.Download.Manager.1.5.3.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
+| **Windows (Installer)** | `OER-Download-Manager-Setup-1.5.3.exe` | Standard Windows 10/11 installer |
+| **Windows (Portable)** | `OER-Download-Manager-1.5.3-Portable.exe` | Runs directly with zero installation |
 
 ![Where to Download .dmg and .exe (English)](docs/kurulum/00-where-to-download-en.svg)
+
+### 1.5.3 · X / Twitter
+
+Fixed missing download buttons on individual posts and duplicate buttons on photos. Refresh open X tabs after updating.
 
 ### 1.5.2 · Download a clip
 
@@ -128,4 +136,4 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 - **macOS (`App/`):** Native Swift / SwiftUI, menu bar extra, 12-segment dynamic downloader, automatic `yt-dlp` / `deno` / `ffmpeg` / `gallery-dl` integration.
 - **Windows (`windows/`):** Electron 64-bit desktop app, system tray, shared `127.0.0.1:48219` local bridge.
-- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.5.2) communicating with both macOS and Windows apps over loopback.
+- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.5.3) communicating with both macOS and Windows apps over loopback.

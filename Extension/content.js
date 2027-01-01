@@ -448,7 +448,7 @@
     const mediaInfo = H.detectMediaType({ url: targetUrl, element: postEl, hostname: location.hostname, site });
     const spec = H.getDownloadMenuSpec(mediaInfo, { site, siteName, isTurkish: OER_IS_TR });
 
-    card.innerHTML = '';
+    card.replaceChildren();
     const head = document.createElement('div');
     head.className = 'oer-popup-head';
     const titleEl = document.createElement('span');
@@ -571,33 +571,70 @@
   if (/(^|\.)(twitter\.com|x\.com)$/i.test(location.hostname) && window === window.top) {
     injectOERStyles();
 
+    const postSelector = 'article, [data-testid="tweet"], [role="article"]';
+    function postURL(post) {
+      const urls = [];
+      for (const link of post.querySelectorAll('a[href*="/status/"]')) {
+        if (link.closest('[data-testid="quoteTweet"]')) continue;
+        if (post.matches('article') && link.closest('article') !== post) continue;
+        const match = link.href.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w+\/status\/\d+)(?:[/?#]|$)/i);
+        if (!match) continue;
+        const url = location.origin + '/' + match[1];
+        if (link.querySelector('time')) return url;
+        urls.push(url);
+      }
+      return urls.find(url => url === location.origin + location.pathname) || urls[0];
+    }
+
     function mountTweetButton(article) {
-      if (!article || article.querySelector('.oer-x-post-btn, [data-testid=placementTracking]') || !article.querySelector('a[href*="/status/"] time')) return;
-      const tweetUrl = H.extractPostUrl(article, { site: 'twitter', fallbackUrl: location.href, origin: location.origin });
-      const mediaInfo = H.detectMediaType({ url: tweetUrl, element: article, hostname: location.hostname, site: 'twitter' });
-      if (!mediaInfo.hasPhoto && !mediaInfo.hasVideo) return;
-
-      const groups = article.querySelectorAll('[role="group"]');
-      const actionBar = groups.length ? groups[groups.length - 1] : null;
-      if (!actionBar) return;
-
+      const own = selector => Array.from(article.querySelectorAll(selector)).find(el => !el.closest('[data-testid="quoteTweet"]'));
+      const [old, ...duplicates] = Array.from(article.querySelectorAll('.oer-x-post-btn'))
+        .filter(el => !el.closest('[data-testid="quoteTweet"]'));
+      duplicates.forEach(el => el.remove());
+      const tweetUrl = postURL(article);
+      const mediaInfo = tweetUrl && H.detectMediaType({ url: tweetUrl, element: article, hostname: location.hostname, site: 'twitter' });
+      if (!mediaInfo || (!mediaInfo.hasPhoto && !mediaInfo.hasVideo) ||
+          own('[data-testid="promotedIndicator"], [data-testid="placementTracking"]')) {
+        old?.remove();
+        return;
+      }
       const spec = H.getDownloadMenuSpec(mediaInfo, { site: 'twitter', siteName: 'X / Twitter', isTurkish: OER_IS_TR });
-
+      const bar = own('[data-testid="reply"]')?.closest('[role="group"]') ||
+        Array.from(article.querySelectorAll('[role="group"]')).reverse().find(el =>
+          !el.closest('[data-testid="quoteTweet"]') && !el.closest('[data-testid="videoPlayer"]') &&
+          el.querySelector('button, [role="button"]'));
+      const beforeBar = bar && bar !== article && article.contains(bar);
+      if (old && old.dataset.url === tweetUrl && old.textContent === spec.triggerLabel) {
+        if (beforeBar && old.nextElementSibling !== bar) bar.before(old);
+        return;
+      }
+      old?.remove();
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'oer-post-btn oer-x-post-btn';
       btn.dataset.oerPostBtn = '1';
-      btn.innerHTML = `${DL_SVG}<span>${spec.triggerLabel}</span>`;
+      btn.dataset.url = tweetUrl;
+      btn.style.cssText = 'display:flex;width:max-content;margin:8px 0;position:relative;z-index:2';
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox','0 0 24 24');
+      const path = document.createElementNS(icon.namespaceURI, 'path');
+      path.setAttribute('d','M12 3v12m-5-5 5 5 5-5M5 20h14');
+      icon.appendChild(path);
+      btn.append(icon, spec.triggerLabel);
       btn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
-        const freshUrl = H.extractPostUrl(article, { site: 'twitter', fallbackUrl: location.href, origin: location.origin });
-        openAnchoredPostPopup(btn, { postEl: article, site: 'twitter', siteName: 'X / Twitter', url: freshUrl });
+        const url = postURL(article);
+        if (url) openAnchoredPostPopup(btn, { postEl: article, site: 'twitter', siteName: 'X / Twitter', url });
       });
-      actionBar.appendChild(btn);
+      // Keep the button outside the fixed-width engagement row.
+      if (beforeBar) bar.before(btn);
+      else article.appendChild(btn);
     }
 
     function scanTweets() {
-      document.querySelectorAll('article').forEach(mountTweetButton);
+      document.querySelectorAll(postSelector).forEach(post => {
+        if (!post.parentElement?.closest(postSelector)) mountTweetButton(post);
+      });
     }
 
     let xTimer = null;
@@ -605,7 +642,7 @@
       if (xTimer) return;
       xTimer = setTimeout(() => { xTimer = null; scanTweets(); }, 180);
     };
-    new MutationObserver(scheduleXScan).observe(document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(scheduleXScan).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "data-testid", "src"] });
     scanTweets();
   }
 
@@ -1480,7 +1517,7 @@
         const spec = H.getDownloadMenuSpec(mediaInfo, { site: matchedSite.site, siteName: matchedSite.name, isTurkish: OER_IS_TR });
         trig.textContent = `⬇ ${spec.triggerLabel}`;
 
-        card.innerHTML = '';
+        card.replaceChildren();
         const head = document.createElement('div');
         head.className = 'oer-popup-head';
         const titleEl = document.createElement('span');
