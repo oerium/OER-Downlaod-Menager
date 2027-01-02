@@ -8,7 +8,7 @@ Bağlantıyı yapıştır veya tarayıcıdaki indirme düğmesini kullan. Videon
 
 [🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)
 
-![Aralık seçerek indirme](docs/kurulum/1.5.2-tr.svg)
+![Aralık seçerek indirme](docs/kurulum/1.0.0-tr.svg)
 
 ![OER Download Manager — 1 Dakikalık Kullanım Tanıtımı](docs/kurulum/OER-Download-Manager-Tanitim.gif)
 
@@ -29,6 +29,8 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 ![.dmg ve .exe Nereden İndirilir (Türkçe)](docs/kurulum/00-nereden-indirilir-tr.svg)
 
 ### 1.0.0 · X / Twitter ve Aralık Seçerek İndirme
+
+> **Önemli Güncelleme Notu (`v1.5.x` → `v1.0.0`):** Eski `v1.5.x` kurulumları (ve `v1.5.3` tarayıcı eklentisi) sürüm numarası sıfırlandığı için otomatik olarak `v1.0.0` sürümüne geçmez; bu geçiş için yukarıdaki bağlantılardan tek seferlik manuel kurulum yapman gerekir. `v1.0.0` kurulduktan sonra `v1.0.1+` sürümleri normal şekilde otomatik güncellenir.
 
 - **X / Twitter:** Tekil gönderilerde eksik indirme düğmesi ve bazı fotoğraflarda çift düğme sorunu düzeltildi. Güncellemeden sonra açık X sekmelerini yenile.
 
@@ -88,7 +90,7 @@ Chrome, Edge, Opera, Brave ve Firefox ile tam uyumludur (`127.0.0.1:48219` yerel
 
 Paste a link or use the browser extension. Save the full video, a selected clip or just the audio.
 
-![Download a clip](docs/kurulum/1.5.2-en.svg)
+![Download a clip](docs/kurulum/1.0.0-en.svg)
 
 ### Where to Download `.dmg` (macOS) & `.exe` (Windows)?
 
@@ -103,6 +105,8 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 ![Where to Download .dmg and .exe (English)](docs/kurulum/00-where-to-download-en.svg)
 
 ### 1.0.0 · X / Twitter & Download a Clip
+
+> **Manual Upgrade Note (`v1.5.x` → `v1.0.0`):** Legacy `v1.5.x` installations (and the `v1.5.3` browser extension) will not auto-downgrade to `v1.0.0` and require a one-time manual install using the links above. Once on `v1.0.0`, future `v1.0.1+` releases auto-update normally.
 
 - **X / Twitter:** Fixed missing download buttons on individual posts and duplicate buttons on photos. Refresh open X tabs after updating.
 

@@ -168,11 +168,14 @@ jobs:
             }
           } else {
             Write-Host "OTA upgrade verification mode for v$version: resolving previous verified release."
+            $targetVer = [version]$version
             $headers = @{ 'User-Agent' = 'OER-Download-Manager-CI' }
             if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
-            $releases = @(Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases?per_page=20" -Headers $headers)
-            $prev = $releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -ne "v$version" } | Select-Object -First 1
-            if (-not $prev) { throw "Previous verified release required for OTA transition test to v$version, but none was found" }
+            $releases = @(Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" -Headers $headers)
+            $prev = $releases | Where-Object {
+              -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v(\d+\.\d+\.\d+)$' -and ([version]$Matches[1] -lt $targetVer)
+            } | Sort-Object -Property { [version]$_.tag_name.TrimStart('v') } -Descending | Select-Object -First 1
+            if (-not $prev) { throw "Previous verified release strictly less than v$version required for OTA transition test, but none was found" }
             $prevVer = $prev.tag_name.TrimStart('v')
             $prevSetupAsset = $prev.assets | Where-Object { $_.name -like '*Setup*.exe' } | Select-Object -First 1
             $prevSumsAsset = $prev.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
@@ -239,6 +242,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: OER Download Manager ${{ needs.check.outputs.version }} (macOS & Windows)
           draft: true
+          make_latest: true
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
@@ -254,4 +258,4 @@ jobs:
           gh release download "$GITHUB_REF_NAME" --dir verified
           diff -rq release-assets verified
           (cd verified && sha256sum -c SHA256SUMS.txt)
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

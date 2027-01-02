@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420" font-family="Arial, Helvetica, sans-serif">
 <defs><linearGradient id="bg" x2="1" y2=".45"><stop stop-color="#0e1627"/><stop offset="1" stop-color="#40263c"/></linearGradient></defs>
 <rect width="1000" height="420" rx="24" fill="url(#bg)"/>
-<text x="46" y="67" font-size="17" font-weight="700" fill="#ffbc78" text-anchor="start">OER DOWNLOAD MANAGER   /   1.5.2</text>
+<text x="46" y="67" font-size="17" font-weight="700" fill="#ffbc78" text-anchor="start">OER DOWNLOAD MANAGER   /   1.0.0</text>
 <text x="46" y="142" font-size="37" font-weight="700" fill="#f7faff" text-anchor="start">Sadece istediğin</text>
 <text x="46" y="185" font-size="37" font-weight="700" fill="#f7faff" text-anchor="start">bölümü indir.</text>
 <text x="46" y="249" font-size="21" font-weight="500" fill="#f7faff" text-anchor="start">Makas ile başlangıç ve bitiş</text>

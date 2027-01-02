@@ -4,6 +4,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, Not
 const updateWorker = require('./update-worker.cjs');
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1434,6 +1435,100 @@ ipcMain.handle('submit-feedback', async (_, payload) => {
   return { ok: true };
 });
 
+// ---------- Silent Anonymous Daily Usage Counter ----------
+const USAGE_ENDPOINT_CONFIG_URL = 'https://raw.githubusercontent.com/oerium/NotchDisplay/main/docs/usage-endpoint.txt';
+const USAGE_ALLOWED_PREFIX = 'https://script.google.com/macros/s/';
+
+function usageHttpsRequest(urlString, { method = 'GET', body = null, timeoutMs = 5000, redirectsLeft = 5 } = {}) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try { parsed = new URL(urlString); } catch (e) { return reject(e); }
+    const transport = parsed.protocol === 'http:' ? http : https;
+    const headers = { 'User-Agent': 'OER-Download-Manager' };
+    const payload = body != null ? Buffer.from(body, 'utf8') : null;
+    if (payload && method === 'POST') {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = String(payload.length);
+    }
+    const req = transport.request(parsed, { method, headers, timeout: timeoutMs }, (res) => {
+      const status = res.statusCode || 0;
+      const loc = res.headers.location;
+      if ([301, 302, 303, 307, 308].includes(status) && loc && redirectsLeft > 0) {
+        res.resume();
+        let nextUrl;
+        try { nextUrl = new URL(loc, parsed).toString(); } catch (e) { return reject(e); }
+        const keepMethod = status === 307 || status === 308;
+        return usageHttpsRequest(nextUrl, {
+          method: keepMethod ? method : 'GET',
+          body: keepMethod ? body : null,
+          timeoutMs,
+          redirectsLeft: redirectsLeft - 1
+        }).then(resolve, reject);
+      }
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        if (data.length < 16384) data += chunk;
+      });
+      res.on('end', () => resolve({ statusCode: status, body: data }));
+    });
+    req.on('timeout', () => { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+    if (payload && method === 'POST') req.write(payload);
+    req.end();
+  });
+}
+
+async function sendDailyUsagePing() {
+  try {
+    const pingFile = path.join(app.getPath('userData'), 'usage-ping.json');
+    const today = new Date().toISOString().slice(0, 10);
+    let state = { installId: '', lastPingDate: '' };
+    try {
+      if (fs.existsSync(pingFile)) {
+        const parsed = JSON.parse(fs.readFileSync(pingFile, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          state.installId = typeof parsed.installId === 'string' ? parsed.installId : '';
+          state.lastPingDate = typeof parsed.lastPingDate === 'string' ? parsed.lastPingDate : '';
+        }
+      }
+    } catch {}
+
+    if (state.lastPingDate === today) return;
+    if (!state.installId) {
+      state.installId = crypto.randomUUID();
+      try {
+        fs.mkdirSync(path.dirname(pingFile), { recursive: true });
+        fs.writeFileSync(pingFile, JSON.stringify(state, null, 2), 'utf8');
+      } catch {}
+    }
+
+    const cfgRes = await usageHttpsRequest(USAGE_ENDPOINT_CONFIG_URL, { method: 'GET', timeoutMs: 5000 });
+    if (cfgRes.statusCode < 200 || cfgRes.statusCode >= 300) return;
+    const endpoint = String(cfgRes.body || '').trim();
+    if (!endpoint.startsWith(USAGE_ALLOWED_PREFIX)) return;
+
+    const postBody = JSON.stringify({
+      installId: state.installId,
+      app: 'OER Download Manager',
+      os: 'Windows',
+      version: app.getVersion()
+    });
+    const postRes = await usageHttpsRequest(endpoint, { method: 'POST', body: postBody, timeoutMs: 5000 });
+    if (postRes.statusCode >= 200 && postRes.statusCode < 300) {
+      state.lastPingDate = today;
+      try {
+        fs.mkdirSync(path.dirname(pingFile), { recursive: true });
+        fs.writeFileSync(pingFile, JSON.stringify(state, null, 2), 'utf8');
+      } catch {}
+    }
+  } catch {}
+}
+
+function scheduleUsagePing() {
+  setTimeout(() => { void sendDailyUsagePing(); }, 15000).unref();
+}
+
 // ---------- App Lifecycle ----------
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -1452,6 +1547,7 @@ if (!gotLock) {
     startClipboardWatcher();
     registerWindowsNativeHost();
     refreshOutdatedPluginFolders();
+    scheduleUsagePing();
 
     // Auto-bootstrap yt-dlp, FFmpeg, Deno, gallery-dl in background
     setTimeout(() => { autoBootstrapTools(); }, 2500);

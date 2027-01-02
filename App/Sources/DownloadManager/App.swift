@@ -232,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPresence.shared.finishLaunch()
         UpdateExchange.confirmStartup()
+        OERUsageCounter.schedule()
         #if !MAC25_ISOLATED
         LoginItem.registerByDefaultIfNeeded()
         DispatchQueue.global(qos: .utility).async { NativeHostRegistry.register() }
