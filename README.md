@@ -2,9 +2,9 @@
 
 Bağlantıyı yapıştır veya tarayıcıdaki indirme düğmesini kullan. Videonun tamamını, seçtiğin bir bölümü ya da yalnızca sesi kaydet.
 
-[macOS DMG](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER.Download.Manager.1.5.3.dmg) · [Windows Setup](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Setup-1.5.3.exe) · [Windows Portable](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-1.5.3-Portable.exe) · [Extension ZIP](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Extension-v1.5.3.zip)
+[macOS DMG](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.0.0/OER.Download.Manager.1.0.0.dmg) · [Windows Setup](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.0.0/OER-Download-Manager-Setup-1.0.0.exe) · [Windows Portable](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.0.0/OER-Download-Manager-1.0.0-Portable.exe) · [Extension ZIP](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.0.0/OER-Download-Manager-Extension-v1.0.0.zip)
 
-**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.5.3 · **Lisans / License:** MIT (Ücretsiz / Free)
+**Platform:** macOS (Apple Silicon & Intel) & Windows (64-bit) · **Sürüm / Version:** v1.0.0 · **Lisans / License:** MIT (Ücretsiz / Free)
 
 [🇹🇷 Türkçe Rehber](#türkçe-indirme-ve-kurulum-rehberi) · [🇬🇧 English Guide](#english-download--installation-guide) · [⬇ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/OER-Downlaod-Menager/releases/latest)
 
@@ -22,17 +22,15 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 | İşletim Sistemi | İndirilecek Dosya (`Releases → Assets`) | Açıklama |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.5.3.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
-| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.5.3.exe` | Windows 10/11 kurulum sihirbazı |
-| **Windows (Taşınabilir)** | `OER-Download-Manager-1.5.3-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
+| **macOS** | `OER.Download.Manager.1.0.0.dmg` *(veya `.zip`)* | Apple Silicon & Intel uyumlu kurulum paketi |
+| **Windows (Kurulumlu)** | `OER-Download-Manager-Setup-1.0.0.exe` | Windows 10/11 kurulum sihirbazı |
+| **Windows (Taşınabilir)** | `OER-Download-Manager-1.0.0-Portable.exe` | Kurulum gerektirmeden doğrudan açılır |
 
 ![.dmg ve .exe Nereden İndirilir (Türkçe)](docs/kurulum/00-nereden-indirilir-tr.svg)
 
-### 1.5.3 · X / Twitter
+### 1.0.0 · X / Twitter ve Aralık Seçerek İndirme
 
-Tekil gönderilerde eksik indirme düğmesi ve bazı fotoğraflarda çift düğme sorunu düzeltildi. Güncellemeden sonra açık X sekmelerini yenile.
-
-### 1.5.2 · Aralık seçerek indirme
+- **X / Twitter:** Tekil gönderilerde eksik indirme düğmesi ve bazı fotoğraflarda çift düğme sorunu düzeltildi. Güncellemeden sonra açık X sekmelerini yenile.
 
 - **YouTube Shorts** videosunda İndir düğmesini kullan. Uzun videolarda Makas ile başlangıç ve bitişi seç. Örneğin 00:14 ile 00:46 arasını seçersen 32 saniyelik bölüm alırsın.
 - **Instagram ve X** gönderilerinde indirmeyi doğrudan gönderiden başlat. Instagram’da müzik bağlantısı yerine gönderi seçilir. Mac’te ilk araç dosya üretemezse uygun gönderilerde ikinci araç bir kez denenir.
@@ -68,7 +66,7 @@ Tekil gönderilerde eksik indirme düğmesi ve bazı fotoğraflarda çift düğm
 
 Chrome, Edge, Opera, Brave ve Firefox ile tam uyumludur (`127.0.0.1:48219` yerel köprüsü):
 
-[Eklenti ZIP paketini](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.3/OER-Download-Manager-Extension-v1.5.3.zip) çıkar veya aşağıdaki adımlarla uygulamadaki klasörü kullan.
+[Eklenti ZIP paketini](https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.0.0/OER-Download-Manager-Extension-v1.0.0.zip) çıkar veya aşağıdaki adımlarla uygulamadaki klasörü kullan.
 
 1. Uygulama içinden **Ayarlar → Tarayıcı Eklentileri → Eklenti Klasörünü Göster** seçeneğini aç.
 2. Tarayıcında `chrome://extensions` (veya `edge://extensions` / `brave://extensions`) adresine git ve sağ üstten **Geliştirici Modu**'nu aç.
@@ -98,17 +96,15 @@ Ready-to-run installers are **not** stored inside the source folders (`App/`, `w
 
 | Operating System | File Under `Releases → Assets` | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `OER.Download.Manager.1.5.3.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
-| **Windows (Installer)** | `OER-Download-Manager-Setup-1.5.3.exe` | Standard Windows 10/11 installer |
-| **Windows (Portable)** | `OER-Download-Manager-1.5.3-Portable.exe` | Runs directly with zero installation |
+| **macOS** | `OER.Download.Manager.1.0.0.dmg` *(or `.zip`)* | Apple Silicon & Intel native app |
+| **Windows (Installer)** | `OER-Download-Manager-Setup-1.0.0.exe` | Standard Windows 10/11 installer |
+| **Windows (Portable)** | `OER-Download-Manager-1.0.0-Portable.exe` | Runs directly with zero installation |
 
 ![Where to Download .dmg and .exe (English)](docs/kurulum/00-where-to-download-en.svg)
 
-### 1.5.3 · X / Twitter
+### 1.0.0 · X / Twitter & Download a Clip
 
-Fixed missing download buttons on individual posts and duplicate buttons on photos. Refresh open X tabs after updating.
-
-### 1.5.2 · Download a clip
+- **X / Twitter:** Fixed missing download buttons on individual posts and duplicate buttons on photos. Refresh open X tabs after updating.
 
 - **YouTube Shorts** has a download button on the video. For a clip, use the scissors tool to set start and end times. Selecting 00:14 to 00:46 gives you 32 seconds.
 - **Instagram and X** downloads start from the post. Instagram targets the post instead of the music credit. On Mac, eligible posts get one fallback attempt if the first tool produces no files.
@@ -136,4 +132,4 @@ Fixed missing download buttons on individual posts and duplicate buttons on phot
 
 - **macOS (`App/`):** Native Swift / SwiftUI, menu bar extra, 12-segment dynamic downloader, automatic `yt-dlp` / `deno` / `ffmpeg` / `gallery-dl` integration.
 - **Windows (`windows/`):** Electron 64-bit desktop app, system tray, shared `127.0.0.1:48219` local bridge.
-- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.5.3) communicating with both macOS and Windows apps over loopback.
+- **Browser Extension (`Extension/`):** Single shared WebExtension (v1.0.0) communicating with both macOS and Windows apps over loopback.

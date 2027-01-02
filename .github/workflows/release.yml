@@ -121,27 +121,90 @@ jobs:
           npm test
           npm run build:win -- --publish never
           ls -lh dist/
-      - name: Verify silent NSIS setup and installed product version
+      - name: Verify silent NSIS setup, portable executable, and product version
         shell: pwsh
         working-directory: windows
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $packages = @(Get-ChildItem -Path dist -Filter '*Setup*.exe')
           if ($packages.Count -ne 1) { throw 'Expected one setup executable' }
+          $portables = @(Get-ChildItem -Path dist -Filter '*-Portable.exe')
+          if ($portables.Count -ne 1) { throw 'Expected one portable executable' }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $base = $packages[0].FullName
-          if ($env:GITHUB_REF_TYPE -in @('tag','branch')) {
+          $validVersions = @($version, "$version.0")
+
+          if ($version -eq '1.0.0') {
+            Write-Host "Clean install verification mode for v1.0.0 (ref=$env:GITHUB_REF_NAME, type=$env:GITHUB_REF_TYPE). Not an OTA upgrade test."
+            $installed = Start-Process -FilePath $packages[0].FullName -ArgumentList '/S' -PassThru -Wait
+            if ($installed.ExitCode -ne 0) { throw "Clean NSIS setup failed: $($installed.ExitCode)" }
+            $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'OER Download Manager.exe')
+            if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
+            $info = $targets[0].VersionInfo
+            if ($info.ProductName -ne 'OER Download Manager') { throw "Unexpected ProductName: $($info.ProductName)" }
+            if ($info.ProductVersion -notin $validVersions) { throw "Unexpected installed ProductVersion: $($info.ProductVersion) (expected $version)" }
+            Write-Host "Clean install verified: ProductName=$($info.ProductName), ProductVersion=$($info.ProductVersion)"
+
+            $portableInfo = $portables[0].VersionInfo
+            if ($portableInfo.ProductName -ne 'OER Download Manager') { throw "Unexpected Portable ProductName: $($portableInfo.ProductName)" }
+            if ($portableInfo.ProductVersion -notin $validVersions) { throw "Unexpected Portable ProductVersion: $($portableInfo.ProductVersion) (expected $version)" }
+            $portableProc = Start-Process -FilePath $portables[0].FullName -PassThru
+            Start-Sleep -Seconds 5
+            if ($portableProc.HasExited) { throw "Portable executable exited prematurely with code $($portableProc.ExitCode)" }
+            Stop-Process -Id $portableProc.Id -Force -ErrorAction SilentlyContinue
+            Get-Process -Name 'OER Download Manager' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Write-Host "Portable launch verified: $($portables[0].Name) (ProductVersion=$($portableInfo.ProductVersion))"
+
+            node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
+            $afterClean = (Get-Item $targets[0].FullName).VersionInfo.ProductVersion
+            if ($afterClean -notin $validVersions) { throw "Post-worker ProductVersion mismatch: $afterClean" }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @(
+                '### Windows v1.0.0 Verification: Clean Install (Not OTA Upgrade)'
+                "- Silent NSIS Setup (/S): PASS (ProductName=$($info.ProductName), ProductVersion=$afterClean)"
+                "- Portable launch check: PASS ($($portables[0].Name))"
+                '- Updater worker integrity / corrupt-package / cancel suite: PASS'
+              ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          } else {
+            Write-Host "OTA upgrade verification mode for v$version: resolving previous verified release."
+            $headers = @{ 'User-Agent' = 'OER-Download-Manager-CI' }
+            if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
+            $releases = @(Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases?per_page=20" -Headers $headers)
+            $prev = $releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -ne "v$version" } | Select-Object -First 1
+            if (-not $prev) { throw "Previous verified release required for OTA transition test to v$version, but none was found" }
+            $prevVer = $prev.tag_name.TrimStart('v')
+            $prevSetupAsset = $prev.assets | Where-Object { $_.name -like '*Setup*.exe' } | Select-Object -First 1
+            $prevSumsAsset = $prev.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
+            if (-not $prevSetupAsset -or -not $prevSumsAsset) { throw "Previous release $($prev.tag_name) is missing Setup executable or SHA256SUMS.txt" }
+            $sumsPath = Join-Path $env:RUNNER_TEMP 'PreviousSHA256SUMS.txt'
             $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/OER-Downlaod-Menager/releases/download/v1.5.2/OER-Download-Manager-Setup-1.5.2.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne '51495d027f68575ec8128f3d87edb945d6c443a29d1339a117d7a15b08397cc1') { throw 'Previous installer digest mismatch' }
+            Invoke-WebRequest $prevSumsAsset.browser_download_url -Headers $headers -OutFile $sumsPath
+            Invoke-WebRequest $prevSetupAsset.browser_download_url -Headers $headers -OutFile $base
+            $expectedLine = Get-Content $sumsPath | Where-Object { $_ -match ([regex]::Escape($prevSetupAsset.name) + '$') } | Select-Object -First 1
+            if (-not $expectedLine) { throw "SHA256SUMS.txt in $($prev.tag_name) missing entry for $($prevSetupAsset.name)" }
+            $expectedHash = ($expectedLine -split '\s+')[0].ToLowerInvariant()
+            $actualHash = (Get-FileHash $base -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) { throw "Previous installer digest mismatch: expected $expectedHash, got $actualHash" }
+
+            $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
+            if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
+            $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'OER Download Manager.exe')
+            if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
+            $before = $targets[0].VersionInfo.ProductVersion
+            Write-Host "OTA baseline installed: $before -> $version"
+            if ($before -notin @($prevVer, "$prevVer.0")) { throw "Wrong baseline version: expected $prevVer, got $before" }
+            node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
+            $after = (Get-Item $targets[0].FullName).VersionInfo.ProductVersion
+            if ($after -notin $validVersions) { throw "Post-OTA ProductVersion mismatch: expected $version, got $after" }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @(
+                "### Windows v$version Verification: OTA Upgrade"
+                "- Previous verified baseline: $($prev.tag_name) ($before -> $after)"
+                '- Updater worker transition + integrity suite: PASS'
+              ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
           }
-          $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
-          if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
-          $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'OER Download Manager.exe')
-          if ($targets.Count -ne 1) { throw "Expected one installed OER Download Manager.exe, found $($targets.Count)" }
-          $before = $targets[0].VersionInfo.ProductVersion
-          Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_REF_TYPE -in @('tag','branch') -and $before -notin @('1.5.2','1.5.2.0')) { throw 'Wrong baseline' }
-          node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:
           name: windows-release

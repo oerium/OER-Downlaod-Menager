@@ -6,7 +6,8 @@ APP_NAME="OER Download Manager"
 BUNDLE_ID="com.okanerdagi.oer-download-manager"
 # Tek sürüm kaynağı: windows/package.json (project.yml ve CI aynı değeri doğrular)
 VERSION="${VERSION:-$(python3 -c "import json;print(json.load(open('$ROOT/windows/package.json'))['version'])")}"
-BUILD_NUM="$(echo "$VERSION" | awk -F. '{printf "%d%02d%03d", $1, $2, $3}')"
+# Monotonic CFBundleVersion epoch (+100000) so reset to 1.0.0 (200000) never decrements below prior 1.5.3 (105003)
+BUILD_NUM="${BUILD_NUM:-$(echo "$VERSION" | awk -F. '{printf "%d", (($1 * 100000) + ($2 * 1000) + $3 + 100000)}')}"
 BUILD_DIR="$ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 ZIP_PATH="$BUILD_DIR/$APP_NAME $VERSION.zip"
