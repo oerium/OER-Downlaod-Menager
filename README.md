@@ -51,8 +51,6 @@
 
 Bağlantıyı yapıştır veya tarayıcıdaki indirme düğmesini kullan. Videonun tamamını, seçtiğin bir bölümü ya da yalnızca sesi kaydet.
 
-> [!IMPORTANT]
-> **Önemli Güncelleme Notu (`v1.5.x` → `v1.0.0`):** Eski `v1.5.x` kurulumları (ve `v1.5.3` tarayıcı eklentisi) sürüm numarası sıfırlandığı için otomatik olarak `v1.0.0` sürümüne geçmez; bu geçiş için aşağıdaki bağlantılardan tek seferlik manuel kurulum yapman gerekir. `v1.0.0` kurulduktan sonra `v1.0.1+` sürümleri **SHA-256 doğrulamalı otomatik güncelleyici** ile normal şekilde güncellenir.
 
 ### Doğrudan İndirme (`v1.0.0`)
 
@@ -116,8 +114,6 @@ Kurulum dosyaları kaynak kod klasörlerinde (`App/`, `windows/`) veya `Packages
 
 Paste a link or click the in-browser download button. Save the full video, a trimmed clip, or audio-only in seconds.
 
-> [!IMPORTANT]
-> **Manual Upgrade Note (`v1.5.x` → `v1.0.0`):** Legacy `v1.5.x` installations (and the `v1.5.3` browser extension) will not auto-downgrade to `v1.0.0` and require a one-time manual install using the links below. Once on `v1.0.0`, future `v1.0.1+` releases auto-update normally with **SHA-256 verification**.
 
 ### Direct Downloads (`v1.0.0`)
 
