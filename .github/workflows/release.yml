@@ -167,7 +167,7 @@ jobs:
               ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           } else {
-            Write-Host "OTA upgrade verification mode for v$version: resolving previous verified release."
+            Write-Host "OTA upgrade verification mode for v${version}: resolving previous verified release."
             $targetVer = [version]$version
             $headers = @{ 'User-Agent' = 'OER-Download-Manager-CI' }
             if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
